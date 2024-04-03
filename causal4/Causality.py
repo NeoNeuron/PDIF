@@ -120,7 +120,25 @@ class CausalityEstimator(object):
                 else:
                     file.write(f"{key:s} = {val}\n")
 
-    def get_optimal_delay(self, delay_range:list, dry_run:int=False) -> int:
+    def get_optimal_delay(self, delay_range: list, dry_run: int = False, mode: int = 0) -> int:
+        """
+        Finds the optimal delay by running estimations for different delay values and selecting the delay with the highest sum of TDMI.
+
+        Args:
+            delay_range (list): A list of delay values to consider.
+            dry_run (int, optional): If True, performs a dry run without estimating new values. Defaults to False.
+            mode (int, optional):
+                mode 0: find the argmax of averaged TDMI over all pairs.
+                mode 1: find mean of peaks of TDMI over all pairs.
+                Defaults to 0.
+
+        Returns:
+            int: The optimal delay value.
+
+        Raises:
+            ValueError: If the mode is not 0 or 1.
+            
+        """
         dfs = []
         print('>> start searching the optimal delay ...')
         if dry_run:
@@ -140,7 +158,12 @@ class CausalityEstimator(object):
             # using sum(MI) as the estimation standards
             dfs.append(df['sum(MI)'].to_list())
         dfs = np.asarray(dfs)   # shape (len(delay_range), Num_paris)
-        self.delay = delay_range[np.argmax(dfs.mean(1))]
+        if mode == 0:
+            self.delay = delay_range[np.argmax(dfs.mean(1))]
+        elif mode == 1:
+            self.delay = delay_range[int(np.argmax(dfs, axis=0).mean())]
+        else:
+            raise ValueError("mode should be 0 or 1.")
         return self.delay
 
     def causality_fname(self, delay:float=None):

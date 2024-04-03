@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 from matplotlib.axes import Axes
-from scipy.ndimage.filters import gaussian_filter1d
+from scipy.ndimage import gaussian_filter1d
 from struct import pack, _clearcache
 from scipy.optimize import curve_fit
 from datetime import datetime
@@ -271,7 +271,7 @@ def Double_Gaussian_Analysis(counts, bins, p0=None):
         if popt[1] >= popt[2]:
             popt[1], popt[2] = popt[2], popt[1]
             popt[3], popt[4] = popt[4], popt[3]
-        x_grid = np.linspace(popt[1]-0.02, popt[2]+0.02, 10000)
+        x_grid = np.linspace(popt[1], popt[2], 10000)
         optimal_threshold = x_grid[np.argmin((1-popt[0])*np.abs(Gaussian(x_grid, popt[1], popt[3])-popt[0]*Gaussian(x_grid, popt[2], popt[4])))]
 
         false_cumsum = np.cumsum(Gaussian(bins[:-1], popt[1], popt[3]))
