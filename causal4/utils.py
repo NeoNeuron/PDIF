@@ -736,6 +736,23 @@ def reconstruction_analysis(data: pd.DataFrame,
         
     return data_recon, pd.DataFrame(data_fig)
 
+def optimal_delay_estimator(estimator:CausalityEstimator, delays:np.array):
+    original_delay = estimator.delay
+    estimator.get_optimal_delay(delays, mode=1)
+    tmp = []
+    tmp_df = []
+    for delay_ in delays:
+        estimator.delay = delay_
+        data = estimator.fetch_data()
+        data['delay'] = delay_
+        tmp.append(data['sum(MI)'].values)
+        tmp_df.append(data)
+    data = np.asarray(tmp)  # shape (n_delays, n_pairs)
+    pairwise_optimal_delays = np.argmax(data, axis=0)
+    for i in range(len(delays)):
+        tmp_df[i] = tmp_df[i].iloc[np.nonzero(pairwise_optimal_delays==i)[0]]
+    estimator.delay = original_delay
+    return pd.concat(tmp_df)
 
 if __name__ == '__main__':
     pass

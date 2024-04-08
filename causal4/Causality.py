@@ -7,6 +7,8 @@ import os
 import pandas as pd
 from . import c_program
 from tqdm import tqdm
+from typing import Union
+from pathlib import PosixPath, Path
 
 class CausalityFileName(str):
     """
@@ -88,9 +90,9 @@ class CausalityEstimator(object):
         dat[11+order] : approx for 2*\sum{TDMI}
         y-->x.  Total N*N*(k+12).
     """
-    def __init__(self, path:str, spk_fname:str, N:int,
+    def __init__(self, path:Union[str, PosixPath], spk_fname:str, N:int,
                  order=(1,1), dt=0.5, delay=None, T=None, **kwargs) -> None:
-        self.path = path    # folder path of spk_data file
+        self.path = Path(path)    # folder path of spk_data file
         self.spk_fname = spk_fname  # fname of spk_data file
         self.N=N
         self.T = T
@@ -103,17 +105,15 @@ class CausalityEstimator(object):
         self.mask_file = kwargs['mask_file'] if 'mask_file' in kwargs else None
     
     def save_ini(self, fname:str='causality.ini'):
-        with open(self.path+fname, "w") as file:
+        with open(self.path/fname, "w") as file:
+            myDict={'N': self.N, 'dt': self.dt,
+                    'order': self.order, 'delay': self.delay, 
+                    'spike_train_filename': self.spk_fname,
+                    'path': str(self.path)+'/', 'n_thread': self.n_thread}
             if self.T is None:
-                myDict={'N': self.N, 'DT': 0, 'dt': self.dt, 'auto_Tmax': 1,
-                        'order': self.order, 'delay': self.delay, 
-                        'spike_train_filename': self.spk_fname,
-                        'path': self.path, 'n_thread': self.n_thread}
+                myDict.update({'DT': 1e3, 'auto_Tmax': 1})  #TODO: fix DT choosing issue
             else:
-                myDict={'N': self.N, 'Tmax': self.T, 'DT': self.DT, 'dt': self.dt, 'auto_Tmax': 0,
-                        'order': self.order, 'delay': self.delay, 
-                        'spike_train_filename': self.spk_fname,
-                        'path': self.path, 'n_thread': self.n_thread}
+                myDict.update({'Tmax': self.T, 'DT': self.DT, 'auto_Tmax': 0})
             for key, val in myDict.items():
                 if isinstance(val, tuple):
                     file.write(f"{key:s} = {val[0]} {val[1]}\n")
@@ -181,7 +181,7 @@ class CausalityEstimator(object):
                         + f"T={self.T:.2e}-{self.spk_fname:s}.dat"
 
     def _check_exist(self, delay:float=None):
-        causality_full_fname = self.path + '/' + self.causality_fname(delay)
+        causality_full_fname = self.path / self.causality_fname(delay)
         if os.path.exists(causality_full_fname):
             return causality_full_fname
         else:
@@ -207,7 +207,7 @@ class CausalityEstimator(object):
             DT = self.DT,
             dt = self.dt,
             delay = delay,
-            path = self.path,
+            path = str(self.path) + '/',
             spk_fname = self.spk_fname,
             n_thread = self.n_thread,
         )
@@ -273,7 +273,6 @@ class CausalityEstimator(object):
                 raise FileNotFoundError("Causality file does not exist.")
 
 import subprocess as sp
-from pathlib import Path
 def run(verbose=False, shuffle=False, force_regen=False, **kwargs) -> str:
     '''
     Run estimation of causal values.
