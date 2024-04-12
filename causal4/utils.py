@@ -12,6 +12,7 @@ from typing import Tuple
 from .Causality import CausalityEstimator
 from joblib import Parallel, delayed
 from sklearn.cluster import KMeans
+from sklearn.mixture import GaussianMixture
 
 
 def spk2bin(spike_train:np.ndarray, dt:float, tmax:float=None)->np.ndarray:
@@ -284,6 +285,29 @@ def Double_Gaussian_Analysis(counts, bins, p0=None):
     except:
         return None, None, None, None
 
+def EM(data, p0=None):
+    if p0 is None:
+        gmm = GaussianMixture(n_components=2, covariance_type='full')
+    else:
+        gmm = GaussianMixture(n_components=2, covariance_type='full', weights_init=[p0[0], 1-p0[0]], means_init=[[p0[1]], [p0[2]]], precisions_init=[[[1/p0[3]]], [[1/p0[4]]]])
+    gmm.fit(data.reshape(-1,1))
+    if gmm.means_[0] <= gmm.means_[1]:
+        popt = [gmm.weights_[1], gmm.means_[0,0], gmm.means_[1,0], gmm.covariances_[0,0,0], gmm.covariances_[1,0,0]]
+    else:
+        popt = [gmm.weights_[0], gmm.means_[1,0], gmm.means_[0,0], gmm.covariances_[1,0,0], gmm.covariances_[0,0,0]]
+    # calculate threshold, find crossing point of two Gaussian
+    x_grid = np.linspace(popt[1], popt[2], 10000)
+    optimal_threshold = x_grid[np.argmin((1-popt[0])*np.abs(Gaussian(x_grid, popt[1], popt[3])-popt[0]*Gaussian(x_grid, popt[2], popt[4])))]
+
+    bins = np.linspace(data.min(), data.max(), 100)
+    false_cumsum = np.cumsum(Gaussian(bins, popt[1], popt[3]))
+    false_cumsum /= false_cumsum[-1]
+    true_cumsum = np.cumsum(Gaussian(bins, popt[2], popt[4]))
+    true_cumsum /= true_cumsum[-1]
+    fpr = 1-false_cumsum
+    tpr = 1-true_cumsum
+    return popt, optimal_threshold, fpr, tpr
+
 def mp_logger(q:Queue, logfile:Path):
     """write log to file in multiprocessing.Pool.
 
@@ -554,7 +578,8 @@ def reconstruction_analysis(data: pd.DataFrame,
                             fit_p0: list = None,
                             EI_mask: str = None,
                             hist_type: str = 'log', # not implemented yet
-                            weight_hist_type: str = 'linear') -> Tuple[pd.DataFrame, pd.DataFrame]:
+                            weight_hist_type: str = 'linear',
+                            algorithm:str='curve_fit') -> Tuple[pd.DataFrame, pd.DataFrame]:
     """
     Perform reconstruction analysis on the given data.
 
@@ -570,6 +595,8 @@ def reconstruction_analysis(data: pd.DataFrame,
                                    Defaults to 'log'. [TODO] not implemented yet.
         weight_hist_type (str, optional): The type of histogram for connection strength.
                                           Defaults to 'linear'.
+        algorithm (str, optional): The algorithm for fitting GMM. Options: 'curve_fit', 'EM'.
+                                   Defaults to 'fit'.
 
     Returns:
         Tuple[pd.DataFrame, pd.DataFrame]:
@@ -659,9 +686,9 @@ def reconstruction_analysis(data: pd.DataFrame,
             if 'connection' in data_recon:
                 disconn_peak_id = data_fig['hist_disconn'][key].argmax()
                 conn_peak_id = data_fig['hist_conn'][key].argmax()
-                fit_p0 = [0.5, bins[disconn_peak_id], bins[conn_peak_id], 1, 1]
+                fit_p0 = [0.5, bins[disconn_peak_id], bins[conn_peak_id], .1, .1]
             else:
-                fit_p0 = [0.5, bins[data_fig['hist'][key].argmax()], bins[data_fig['hist'][key].argmax()], 1, 1]
+                fit_p0 = [0.5, bins[data_fig['hist'][key].argmax()], bins[data_fig['hist'][key].argmax()], .1, .1]
         try:
             th_kmeans = kmeans_1d(data_recon[f'log-{key}'].to_numpy(), np.array([[fit_p0[1]],[fit_p0[2]]]))
             data_fig['th_kmeans'][key] = th_kmeans
@@ -681,7 +708,10 @@ def reconstruction_analysis(data: pd.DataFrame,
             data_fig['ppv_kmeans'][key] = np.nan
 
         # Double Gaussian Anaylsis
-        popt, th_gauss, fpr, tpr = Double_Gaussian_Analysis(counts_total, bins, p0=fit_p0)
+        if algorithm == 'curve_fit':
+            popt, th_gauss, fpr, tpr = Double_Gaussian_Analysis(counts_total, bins, p0=fit_p0)
+        elif algorithm == 'EM':
+            popt, th_gauss, fpr, tpr = EM(data_recon[f'log-{key}'].to_numpy(), p0=fit_p0)
         if popt is not None:
             data_fig['th_gauss'][key] = th_gauss
             data_fig['log_norm_fit_pval'][key] = popt
