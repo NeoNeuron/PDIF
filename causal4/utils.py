@@ -489,7 +489,7 @@ def spk_power_spectrum(pm:dict, fs: float=1000, idx:Union[int, list]=None,
         raise TypeError('idx must be int or list of int.')
 
 # match cell-type, connectivity, masking to causality data
-def match_features(data:pd.DataFrame, N:int, conn_file:str=None,
+def match_features(data:pd.DataFrame, N:int, conn_file:str=None, weight_on:bool=False,
         Ni:int=0, EI_types:dict=None):
     """match causality data other network features, and transform causal values to log10-scale.
         TE and TDMI are modified according to the quantitative relations.
@@ -499,6 +499,7 @@ def match_features(data:pd.DataFrame, N:int, conn_file:str=None,
         N (int): number of (excitatory) neurons.
         conn_file (str): filename of connectivity matrix.
             Both dense and sparse matrix supported. If None, then connection property won't be added.
+        weight_on (bool): whether conn_file contain weight information. Only for sparse matrix.
         Ni (int, optional): number of inhibitory neurons, if nonzero, the total number of neuron N+Ni.
             Defaults to 0.
         EI_types (dict, optional): {'neuron_id':[...], 'EI_type':[...]}. Defaults to None.
@@ -549,8 +550,12 @@ def match_features(data:pd.DataFrame, N:int, conn_file:str=None,
                 conn_weight = conn_weight[pre_id, post_id]
         else:
             print('>> matching: sparse connectivity matrix.')
-            conn_raw = conn_raw.reshape(2,-1)
-            pre_id, post_id = conn_raw
+            if weight_on:
+                conn_raw = conn_raw.reshape(3,-1)
+                pre_id, post_id, conn_weight = conn_raw
+            else:
+                conn_raw = conn_raw.reshape(2,-1)
+                pre_id, post_id = conn_raw
 
         conn_pairs = pd.DataFrame(
             {'pre_id':pre_id, 'post_id':post_id, 'connection':np.ones_like(pre_id, dtype=int)})
