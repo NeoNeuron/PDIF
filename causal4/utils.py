@@ -789,5 +789,30 @@ def optimal_delay_estimator(estimator:CausalityEstimator, delays:np.array):
     estimator.delay = original_delay
     return pd.concat(tmp_df)
 
+def fetch_voltage(pm):
+    """load voltage data from file
+
+    Args:
+        pm (dict): dictionary of parameters
+            example: {'path': './benchmark/HH/EE/N=100/',
+                      'spk_fname': 'HHp=0.25s=0.020f=0.080u=0.150',
+                      'N':100,
+                      'voltage_range': (0,3000)
+                    }
+
+    Returns:
+        voltage (np.ndarray): (num_times, num_neuron+1)
+    """
+
+    vol_data_list = []
+    with open(pm['path']+pm['spk_fname']+'_voltage.dat', 'rb') as file:
+        while True:
+            buff = file.read((pm['N']+1)*8*1000)
+            buff_len = int(len(buff)/8)
+            vol_data_list.append(np.asarray(struct.unpack('d'*buff_len, buff)).reshape(-1,pm['N']+1))
+            if vol_data_list[-1][-1,0] >= pm['voltage_range'][1]:
+                break
+    return np.vstack(vol_data_list)
+
 if __name__ == '__main__':
     pass
