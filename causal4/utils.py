@@ -412,18 +412,19 @@ def load_spike_data(spk_file_path:str, xrange:tuple=(0,1000), verbose=True, **kw
         spike_data: np.ndarray, (num_spikes, 2)
     """
     n_time = 1000
+    spk_data = []
     with open(spk_file_path, 'rb') as f:
         data_buff = f.read(8*2*n_time)
         data_len = int(len(data_buff)/16)
-        spk_data = np.array(struct.unpack('d'*2*data_len, data_buff)).reshape(-1,2)
-        while spk_data[-1,0] < xrange[1]:
+        spk_data.append(np.array(struct.unpack('d'*2*data_len, data_buff)).reshape(-1,2))
+        while spk_data[-1][-1,0] < xrange[1]:
             data_buff = f.read(8*2*n_time)
             data_len = int(len(data_buff)/16)
             if data_len == 0:
                 print('reaching end of file')
                 break
-            spk_data_more = np.array(struct.unpack('d'*2*data_len, data_buff)).reshape(-1,2)
-            spk_data = np.concatenate((spk_data, spk_data_more), axis=0)
+            spk_data.append(np.array(struct.unpack('d'*2*data_len, data_buff)).reshape(-1,2))
+    spk_data = np.concatenate(spk_data, axis=0)
 
     mask = (spk_data[:,0] > xrange[0]) * (spk_data[:,0] < xrange[1])
     if verbose:
