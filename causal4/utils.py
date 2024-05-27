@@ -22,10 +22,19 @@ def spk2bin(spike_train:np.ndarray, dt:float, tmax:float=None)->np.ndarray:
     return spk_bin
 
 def save2bin(fname, data, fmode='wb', verbose=False, clearcache=False):
-    with open(fname, fmode) as f:
-        f.write(pack("d"*data.shape[0]*data.shape[1], *data.flatten()))
-    if clearcache:
-        _clearcache()
+    if data.size < 100_000_000:
+        with open(fname, fmode) as f:
+            f.write(pack("d"*data.shape[0]*data.shape[1], *data.flatten()))
+        if clearcache:
+            _clearcache()
+    else:
+        lines_per_load = int(100_000_000 / data.shape[1])
+        with open(fname, fmode) as f:
+            i = 0
+            while i < data.shape[0]:
+                f.write(pack("d"*data[i:i+lines_per_load].size, *data[i:i+lines_per_load].flatten()))
+                _clearcache()
+                i += lines_per_load
     if verbose:
         print(f">> save to {str(fname):s}")
 
