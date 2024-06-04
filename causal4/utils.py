@@ -573,6 +573,7 @@ def match_features(data:pd.DataFrame, N:int, conn_file:str=None, weight_on:bool=
         data_match = data_match.merge(conn_pairs, how='left', on=['pre_id', 'post_id'])
         # Fill missing rows in 'connection' column with 0
         data_match['connection'].fillna(0, inplace=True)
+        data_match['connection'] = data_match['connection'].astype(int)
 
         # merge connection strength if exist
         if conn_weight is not None:
@@ -799,30 +800,30 @@ def optimal_delay_estimator(estimator:CausalityEstimator, delays:np.array):
     estimator.delay = original_delay
     return pd.concat(tmp_df)
 
-def fetch_voltage(pm):
+def fetch_voltage(file_dir, N, voltage_range:tuple=(0,1000)):
     """load voltage data from file
 
     Args:
-        pm (dict): dictionary of parameters
-            example: {'path': './benchmark/HH/EE/N=100/',
-                      'spk_fname': 'HHp=0.25s=0.020f=0.080u=0.150',
-                      'N':100,
-                      'voltage_range': (0,3000)
-                    }
+        path (str, PosixPath): directory of data file
+        N (int): number of neurons
+        voltage_range (tuple): time range of voltage data to fetch.
+            Defaults to (0,1000).
 
     Returns:
         voltage (np.ndarray): (num_times, num_neuron+1)
     """
 
     vol_data_list = []
-    with open(pm['path']+pm['spk_fname']+'_voltage.dat', 'rb') as file:
+    with open(file_dir, 'rb') as file:
         while True:
-            buff = file.read((pm['N']+1)*8*1000)
+            buff = file.read((N+1)*8*100000)
             buff_len = int(len(buff)/8)
-            vol_data_list.append(np.asarray(struct.unpack('d'*buff_len, buff)).reshape(-1,pm['N']+1))
-            if vol_data_list[-1][-1,0] >= pm['voltage_range'][1]:
+            vol_data_list.append(np.asarray(struct.unpack('d'*buff_len, buff)).reshape(-1,N+1))
+            if vol_data_list[-1][-1,0] >= voltage_range[1]:
                 break
-    return np.vstack(vol_data_list)
+    vol_data = np.vstack(vol_data_list)
+    vol_data = vol_data[(vol_data[:,0]>=voltage_range[0])*(vol_data[:,0]<voltage_range[1])]
+    return vol_data
 
 if __name__ == '__main__':
     pass
