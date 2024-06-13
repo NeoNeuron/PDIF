@@ -4,7 +4,6 @@
 """
 # %%
 import numpy as np
-from struct import unpack
 
 def dCov(x, dt, cov_kws:dict={}):
     """ Calculate the dCov (distance covariance) between two sets of variables.
@@ -41,13 +40,13 @@ def DDC(x, dt, cov_kws:dict={}):
 def DDC_long(fname:str, N:int, batch:int, cov_kws:dict={}):
     cov = np.zeros((N,N))
     dcov = np.zeros((N,N))
+    offset = 0
     for _ in range(10):
-        with open(fname, 'rb') as f:
-            dat = np.array(unpack('d'*(N+1)*batch, f.read(8*batch*(N+1)))).reshape(-1,N+1)
-            dt = dat[1,0]-dat[0,0]
-            cov += np.cov(dat[:,1:].T,**cov_kws)
-            dcov += dCov(dat[:,1:].T, dt, **cov_kws)
-            del dat
+        dat = np.fromfile(fname, dtype=float, count=(N+1)*batch, offset=offset).reshape(-1,N+1)
+        offset += 8*batch*(N+1)
+        dt = dat[1,0]-dat[0,0]
+        cov += np.cov(dat[:,1:].T,**cov_kws)
+        dcov += dCov(dat[:,1:].T, dt, **cov_kws)
     cov /= 10
     dcov /= 10
     return dcov @ np.linalg.inv(cov)

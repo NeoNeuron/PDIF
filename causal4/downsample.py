@@ -1,7 +1,7 @@
 # %%
 import numpy as np
 import matplotlib.pyplot as plt
-from struct import pack, unpack, _clearcache
+from .utils import save2bin
 from pathlib import Path
 import brainpy as bp
 import brainpy.math as bm
@@ -40,52 +40,50 @@ def downsample(fname:str, ofname:str, path:str, ra:float, force_regen=False):
         print(f">> filtered size : {del_spk_counts:12.0f} spikes")
         print(f">> {100*del_spk_counts/total_spk_counts:.2f}% spikes have been deleted!")
         return 0
-    of = open(ofpath, 'wb')
-    with open(ifpath, 'rb') as f:
-        buff_char = f.read(n_spk_buff*8*2)
-        buff_len = int(len(buff_char)/8)
-        threshold = None
-        slices = None
-        current_end_edge = 0.0
+    # initialize output file
+    with open(ofpath, 'wb') as f:
+        pass
+    threshold = None
+    slices = None
+    current_end_edge = 0.0
 
-        while buff_len>0:
-            # load data
-            spk_buff = np.array(unpack('d'*buff_len, buff_char)).reshape(-1,2)
-            tmax = spk_buff[-1,0]
-            edges = current_end_edge + \
-                np.arange(int((tmax-current_end_edge)/binsize)+1)*binsize
-            current_end_edge = edges[-1]
-            # histogram exclude (current_end_edge, tmax]
+    offset = 0
+    while True:
+        # load data
+        spk_buff = np.fromfile(ifpath, dtype=float, count=n_spk_buff*2, offset=offset).reshape(-1,2)
+        if spk_buff.size == 0:
+            break
+        offset += n_spk_buff*8*2
+        tmax = spk_buff[-1,0]
+        edges = current_end_edge + \
+            np.arange(int((tmax-current_end_edge)/binsize)+1)*binsize
+        current_end_edge = edges[-1]
+        # histogram exclude (current_end_edge, tmax]
 
-            # calculate temporal histogram
-            if slices is not None and isinstance(slices, np.ndarray):
-                spk_buff = np.vstack([slices, spk_buff])
-            counts, _ = np.histogram(spk_buff[:,0], bins=edges)
-            if threshold is None:
-                threshold = counts.mean()+ra*counts.std()
+        # calculate temporal histogram
+        if slices is not None and isinstance(slices, np.ndarray):
+            spk_buff = np.vstack([slices, spk_buff])
+        counts, _ = np.histogram(spk_buff[:,0], bins=edges)
+        if threshold is None:
+            threshold = counts.mean()+ra*counts.std()
 
-            # filter bins and save to file
-            sync_bin_idx = counts>threshold
-            slices = np.array(np.vsplit(spk_buff, np.cumsum(counts)), dtype=object)
-            new_spks = np.vstack(slices[:-1][~sync_bin_idx])
-            of.write(pack("d"*new_spks.shape[0]*new_spks.shape[1], *new_spks.flatten()))
-            _clearcache()
+        # filter bins and save to file
+        sync_bin_idx = counts>threshold
+        slices = np.array(np.vsplit(spk_buff, np.cumsum(counts)), dtype=object)
+        new_spks = np.vstack(slices[:-1][~sync_bin_idx])
+        save2bin(ofpath, new_spks, fmode='ab')
 
-            # post-process
-            slices = slices[-1]
-            del_spk_counts += counts[sync_bin_idx].sum()
-            total_spk_counts += counts.sum()
+        # post-process
+        slices = slices[-1]
+        del_spk_counts += counts[sync_bin_idx].sum()
+        total_spk_counts += counts.sum()
 
-            buff_char = f.read(n_spk_buff*8*2)
-            buff_len = int(len(buff_char)/8)
-
-        # process last slices
-        if slices.shape[0] <= threshold:
-            of.write(pack("d"*slices.shape[0]*slices.shape[1], *slices.flatten()))
-        else:
-            del_spk_counts += slices.shape[0]
-        total_spk_counts += slices.shape[0]
-    of.close()
+    # process last slices
+    if slices.shape[0] <= threshold:
+        save2bin(ofpath, slices, fmode='ab')
+    else:
+        del_spk_counts += slices.shape[0]
+    total_spk_counts += slices.shape[0]
     print(f">> {total_spk_counts:d} spikes in total ...")
     print(f">> {del_spk_counts:d} spikes to delete ...")
     print(f">> {100*del_spk_counts/total_spk_counts:.2f}% spikes have been deleted!")
@@ -113,69 +111,62 @@ def downsample_v2(fname:str, ofname:str, path:str, N:int, force_regen=False):
         print(f">> filtered size : {del_spk_counts:12.0f} spikes")
         print(f">> {100*del_spk_counts/total_spk_counts:.2f}% spikes have been deleted!")
         return 0
-    of = open(ofpath, 'wb')
-    with open(ifpath, 'rb') as f:
-        buff_char = f.read(n_spk_buff*8*2)
-        buff_len = int(len(buff_char)/8)
-        threshold = None
-        slices = None
-        current_end_edge = 0.0
+    with open(ofpath, 'wb') as f:
+        pass
 
-        while buff_len>0:
-            # load data
-            spk_buff = np.array(unpack('d'*buff_len, buff_char)).reshape(-1,2)
-            if threshold is None:
-                firing_rate = spk_buff.shape[0]/spk_buff[-1,0]/N*1e3
-                threshold = np.mean([get_sync_threshold(firing_rate, N, binsize) for _ in range(10)])
-                print(f">> threshold = {threshold:.2f} ...")
-            tmax = spk_buff[-1,0]
-            edges = current_end_edge + \
-                np.arange(int((tmax-current_end_edge)/binsize)+1)*binsize
-            current_end_edge = edges[-1]
-            # histogram exclude (current_end_edge, tmax]
+    threshold = None
+    slices = None
+    current_end_edge = 0.0
 
-            # calculate temporal histogram
-            if slices is not None and isinstance(slices, np.ndarray):
-                spk_buff = np.vstack([slices, spk_buff])
-            counts, _ = np.histogram(spk_buff[:,0], bins=edges)
-            counts = uniform_filter1d(counts, size=3)
+    offset = 0
+    while True:
+        # load data
+        spk_buff = np.fromfile(ifpath, dtype=float, count=n_spk_buff*2, offset=offset).reshape(-1,2)
+        if spk_buff.size == 0:
+            break
+        offset += n_spk_buff*8*2
+        if threshold is None:
+            firing_rate = spk_buff.shape[0]/spk_buff[-1,0]/N*1e3
+            threshold = np.mean([get_sync_threshold(firing_rate, N, binsize) for _ in range(10)])
+            print(f">> threshold = {threshold:.2f} ...")
+        tmax = spk_buff[-1,0]
+        edges = current_end_edge + \
+            np.arange(int((tmax-current_end_edge)/binsize)+1)*binsize
+        current_end_edge = edges[-1]
+        # histogram exclude (current_end_edge, tmax]
 
-            # filter bins and save to file
-            sync_bin_idx = counts>threshold
-            slices = np.array(np.vsplit(spk_buff, np.cumsum(counts)), dtype=object)
-            new_spks = np.vstack(slices[:-1][~sync_bin_idx])
-            of.write(pack("d"*new_spks.shape[0]*new_spks.shape[1], *new_spks.flatten()))
-            _clearcache()
+        # calculate temporal histogram
+        if slices is not None and isinstance(slices, np.ndarray):
+            spk_buff = np.vstack([slices, spk_buff])
+        counts, _ = np.histogram(spk_buff[:,0], bins=edges)
+        counts = uniform_filter1d(counts, size=3)
 
-            # post-process
-            slices = slices[-1]
-            del_spk_counts += counts[sync_bin_idx].sum()
-            total_spk_counts += counts.sum()
+        # filter bins and save to file
+        sync_bin_idx = counts>threshold
+        slices = np.array(np.vsplit(spk_buff, np.cumsum(counts)), dtype=object)
+        new_spks = np.vstack(slices[:-1][~sync_bin_idx])
+        save2bin(ofpath, new_spks, fmode='ab')
 
-            buff_char = f.read(n_spk_buff*8*2)
-            buff_len = int(len(buff_char)/8)
+        # post-process
+        slices = slices[-1]
+        del_spk_counts += counts[sync_bin_idx].sum()
+        total_spk_counts += counts.sum()
 
-        # process last slices
-        if slices.shape[0] <= threshold:
-            of.write(pack("d"*slices.shape[0]*slices.shape[1], *slices.flatten()))
-        else:
-            del_spk_counts += slices.shape[0]
-        total_spk_counts += slices.shape[0]
-    of.close()
+    # process last slices
+    if slices.shape[0] <= threshold:
+        save2bin(ofpath, slices, fmode='ab')
+    else:
+        del_spk_counts += slices.shape[0]
+    total_spk_counts += slices.shape[0]
     print(f">> {total_spk_counts:d} spikes in total ...")
     print(f">> {del_spk_counts:d} spikes to delete ...")
     print(f">> {100*del_spk_counts/total_spk_counts:.2f}% spikes have been deleted!")
 #%%
+from .utils import load_spike_data
 # * visualize the difference after filtering
-def visualize_downsample(path, fname, ofname, n_spks=100_000, xlim=None):
-    with open(path+fname, 'rb') as f:
-        buff_char = f.read(n_spks*8*2)
-        buff_len = int(len(buff_char)/8)
-        spk_raw = np.array(unpack('d'*buff_len, buff_char)).reshape(-1,2)
-    with open(path+ofname, 'rb') as f:
-        buff_char = f.read(n_spks*8*2)
-        buff_len = int(len(buff_char)/8)
-        spk_filtered = np.array(unpack('d'*buff_len, buff_char)).reshape(-1,2)
+def visualize_downsample(path, fname, ofname, xlim=(0,100)):
+    spk_raw      = load_spike_data(path+fname, xlim)
+    spk_filtered = load_spike_data(path+ofname, xlim)
     spk_data = {'raw':spk_raw, 'filtered':spk_filtered}
 
     plt.figure(figsize=(10,4))

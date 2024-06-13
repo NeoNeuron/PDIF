@@ -16,6 +16,7 @@ def sci_formatter(x, pos):
 import warnings
 warnings.filterwarnings('ignore')
 import pandas as pd
+from pathlib import Path
 
 def get_conn_fpath(pm_causal):
     N = pm_causal['Ne']+pm_causal['Ni']
@@ -213,11 +214,12 @@ def reconstruction_illustration(fig_data:pd.DataFrame):
     ReconstructionFigure(fig_data, sc_hist=True, causal_hist_with_gt=False, ax=ax[1])
     return fig
 
-def plot_raster(pm_causal:dict, xrange:tuple=(0,1000), return_spk:bool=False, ax=None, **kwargs):
+def plot_raster(file_dir, xrange:tuple=(0,1000),
+                return_spk:bool=False, ax=None, **kwargs):
     """plot sample raster plot given network parameters
 
     Args:
-        pm_causal (dict): paramter dictionary
+        file_dir (Union[str, Path]): paramter dictionary
         xrange (tuple, optional): range of xaxis. Defaults to (0,1000).
         return_spk (bool, optional): return spike data. Defaults to False.
         ax (optional): matplotlib axis. Defaults to None.
@@ -225,8 +227,8 @@ def plot_raster(pm_causal:dict, xrange:tuple=(0,1000), return_spk:bool=False, ax
     Returns:
         matplotlib.Figure: figure containing raster plot
     """
-    spk_file_path = pm_causal['path'] + pm_causal['spk_fname'] + '_spike_train.dat'
-    spk_data = load_spike_data(spk_file_path, xrange)
+
+    spk_data = load_spike_data(file_dir, xrange)
     if ax is None:
         fig, ax = plt.subplots(1,1,figsize=(12,3))
     else:
@@ -236,7 +238,8 @@ def plot_raster(pm_causal:dict, xrange:tuple=(0,1000), return_spk:bool=False, ax
     ax.set_xlabel('Time (ms)')
     ax.set_ylabel('Neuronal Indices')
     plt.tight_layout()
-    fig.savefig('image/'+f"raster_{pm_causal['spk_fname']:s}.pdf")
+    spk_fname = Path(file_dir).stem.split('_')[0]
+    fig.savefig('image/'+f"raster_{spk_fname:s}.pdf")
     if return_spk:
         return fig, spk_data
     else:

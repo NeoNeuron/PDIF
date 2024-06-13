@@ -2,7 +2,6 @@ import numpy as np
 import pandas as pd
 from matplotlib.axes import Axes
 from scipy.ndimage import gaussian_filter1d
-from struct import pack, _clearcache
 from scipy.optimize import curve_fit
 from datetime import datetime
 from pathlib import Path
@@ -21,19 +20,20 @@ def spk2bin(spike_train:np.ndarray, dt:float, tmax:float=None)->np.ndarray:
     spk_bin[(spike_train/dt).astype(int)] = 1
     return spk_bin
 
-def save2bin(fname, data, fmode='wb', verbose=False, clearcache=False):
+def save2bin(fname, data, fmode='wb', verbose=False):
     if data.size < 100_000_000:
         with open(fname, fmode) as f:
-            f.write(pack("d"*data.shape[0]*data.shape[1], *data.flatten()))
-        if clearcache:
-            _clearcache()
+            data.tofile(f)
     else:
+        print('save by trunks')
         lines_per_load = int(100_000_000 / data.shape[1])
-        with open(fname, fmode) as f:
+        if fmode == 'wb':
+            with open(fname, fmode) as f:
+                pass
+        with open(fname, 'ab') as f:
             i = 0
             while i < data.shape[0]:
-                f.write(pack("d"*data[i:i+lines_per_load].size, *data[i:i+lines_per_load].flatten()))
-                _clearcache()
+                data[i:i+lines_per_load].tofile(f)
                 i += lines_per_load
     if verbose:
         print(f">> save to {str(fname):s}")
@@ -408,7 +408,6 @@ def scan_s_process(s:float, pm_causal:dict,
 
 from scipy import signal
 from typing import Union
-import struct
 
 def load_spike_data(spk_file_path:str, xrange:tuple=(0,1000), verbose=True, **kwargs):
     """plot sample raster plot given network parameters
@@ -420,19 +419,17 @@ def load_spike_data(spk_file_path:str, xrange:tuple=(0,1000), verbose=True, **kw
     Returns:
         spike_data: np.ndarray, (num_spikes, 2)
     """
-    n_time = 1000
-    spk_data = []
-    with open(spk_file_path, 'rb') as f:
-        data_buff = f.read(8*2*n_time)
-        data_len = int(len(data_buff)/16)
-        spk_data.append(np.array(struct.unpack('d'*2*data_len, data_buff)).reshape(-1,2))
-        while spk_data[-1][-1,0] < xrange[1]:
-            data_buff = f.read(8*2*n_time)
-            data_len = int(len(data_buff)/16)
-            if data_len == 0:
-                print('reaching end of file')
-                break
-            spk_data.append(np.array(struct.unpack('d'*2*data_len, data_buff)).reshape(-1,2))
+    data_len = 1000
+    spk_data = [np.fromfile(spk_file_path, dtype=float, count=2*data_len).reshape(-1,2)]
+    offset_counter = 2*data_len*8   # unit in Byte
+    while spk_data[-1][-1,0] < xrange[1]:
+        buff = np.fromfile(spk_file_path, dtype=float, count=2*data_len, offset=offset_counter).reshape(-1,2)
+        offset_counter += 2*data_len*8
+        if buff.size == 0:
+            print('reaching end of file')
+            break
+        else:
+            spk_data.append(buff)
     spk_data = np.concatenate(spk_data, axis=0)
 
     mask = (spk_data[:,0] > xrange[0]) * (spk_data[:,0] < xrange[1])
@@ -813,17 +810,162 @@ def fetch_voltage(file_dir, N, voltage_range:tuple=(0,1000)):
         voltage (np.ndarray): (num_times, num_neuron+1)
     """
 
-    vol_data_list = []
-    with open(file_dir, 'rb') as file:
-        while True:
-            buff = file.read((N+1)*8*100000)
-            buff_len = int(len(buff)/8)
-            vol_data_list.append(np.asarray(struct.unpack('d'*buff_len, buff)).reshape(-1,N+1))
-            if vol_data_list[-1][-1,0] >= voltage_range[1]:
-                break
-    vol_data = np.vstack(vol_data_list)
+    buff = np.fromfile(file_dir, dtype=float, count=2*(N+1)).reshape(2,-1)
+    dt = buff[1,0] - buff[0,0]
+    offset = int(np.ceil(voltage_range[0]/dt))*8*(N+1)
+    L = int(np.ceil((voltage_range[1]-voltage_range[0])/dt))
+    vol_data = np.fromfile(file_dir, dtype=float, count=L*(N+1), offset=offset).reshape(L,-1)
     vol_data = vol_data[(vol_data[:,0]>=voltage_range[0])*(vol_data[:,0]<voltage_range[1])]
     return vol_data
+
+from numba import njit
+
+@njit
+def apply_refractory(ref_L, spike_mask):
+    """
+    Apply refractory period to a spike mask.
+
+    Args:
+        ref_L (int): The length of the refractory period.
+        spike_mask (ndarray): shape (num_times, num_neurons) 
+            A boolean masking array representing the spike times.
+
+    Returns:
+        spike_mask (ndarray): The updated spike mask with the refractory period applied.
+
+    """
+    for unit_id in range(1, spike_mask.shape[1]):
+        previous_spike = None
+        for i in range(spike_mask.shape[0]):
+            if spike_mask[i, unit_id]:
+                if previous_spike is None or i - previous_spike >= ref_L:
+                    previous_spike = i
+                else:
+                    spike_mask[i, unit_id] = False
+    return spike_mask
+
+def binarize(file_dir, N:int, threshold:float,
+             ref:Union[float, None]=None, T:float=1e7,
+             mode='spike', force_regen:bool=False, **kwargs)->tuple:
+    """Binarized continuous time series.
+
+    Args:
+        file_dir (str, PosixPath): directory of voltage data file
+        N (int, optional): number of nodes. Defaults to 2.
+        threshold (float, optional): threshold for pulse-output generation.
+        ref (float, optional): time of refractory period. Defaults to None.
+        T (float, optional): whole stimulation period. Defaults to 1e7.
+        mode (str, optional): binarization mode.
+            'spike' for pulse-output binarization, 'hard' for brutal binarization.
+            ref is only available for 'spike' mode. Defaults to 'spike'.
+        force_regen (bool, optional): force regenerate pulse-output data 
+                even if corresponding data files already exit. Defaults to False.
+
+    Returns:
+        tuple: _description_
+    """
+
+    file_dir = Path(file_dir)
+    if not file_dir.exists():
+        raise FileNotFoundError(f"Voltage file '{file_dir.name}' not found!")
+    if mode == 'hard':
+        out_file = file_dir.parent / (file_dir.stem.split('_')[0] + f'th={threshold:.2f}_hard_spike_train.dat')
+    elif mode == 'spike':
+        if ref is None:
+            out_file = file_dir.parent / (file_dir.stem.split('_')[0] + f'th={threshold:.2f}_spike_train.dat')
+        else:
+            out_file = file_dir.parent / (file_dir.stem.split('_')[0] + f'th={threshold:.2f}ref={ref:.2f}_spike_train.dat')
+
+    # read dt value
+    buff = np.fromfile(file_dir, dtype=float, count=2*(N+1)).reshape(2,N+1)
+    dt = buff[1,0] - buff[0,0]
+    if ref is not None:
+        ref_L = int(np.ceil(ref/dt))
+        if ref % dt == 0:
+            ref_L += 1
+    # set number of data points
+    Tn = int(np.ceil(T/dt))
+
+    if force_regen or not out_file.exists():
+        # partition data into small chunks
+        buff_size = 1e8  # number of measurements in buffer, requires arround 0.745 GiB RAM
+        buff_lines = int(buff_size/N)
+        if Tn < buff_lines:
+            tranges = [[0, Tn],]
+        else:
+            period_time = buff_lines*dt
+            if Tn%buff_lines == 0:
+                n_iters = int(Tn // buff_lines)
+            else:
+                n_iters = int(Tn // buff_lines) + 1
+            tranges = np.vstack((np.arange(n_iters)*period_time, np.ones(n_iters)*buff_lines)).T
+            tranges[-1,1] = Tn - (n_iters-1)*buff_lines
+        print(tranges)
+
+        offset_counter = 0
+        for start, period in tranges:
+            buff = np.fromfile(file_dir, dtype=float, count=int(period*(N+1)), offset=offset_counter).reshape(-1,N+1)
+            offset_counter += int(period*(N+1)*8)
+            time = buff[:,0]
+            x = buff[:,1:]
+
+            if mode == 'spike':
+                spike_mask = (np.diff(x>threshold, axis=0) == 1)    # shape (num_times-1, num_neurons)
+                if ref is not None:
+                    spike_mask = apply_refractory(ref_L, spike_mask)
+            elif mode == 'hard':
+                spike_mask = x[:-1] > threshold                          # shape (num_times, num_neurons)
+                
+            spike_time, spike_idx = np.meshgrid(time[:-1], np.arange(N), indexing='ij')
+            spike_data = np.vstack((spike_time[spike_mask], spike_idx[spike_mask])).T
+
+            if start == 0:
+                save2bin(out_file, spike_data, 'wb')
+            else:
+                save2bin(out_file, spike_data, 'ab')
+    return out_file
+
+
+import matplotlib.pyplot as plt
+def ACF(data, nlags:int=100, plot:bool=False):
+    """Calculate the autocorrelation function of the given data.
+
+    Args:
+        data (np.ndarray): The input data.
+        nlags (int, optional): The number of lags for ACF calculation. Defaults to 100.
+        plot (bool, optional): Whether to plot the ACF. Defaults to False.
+
+    Returns:
+        np.ndarray: The autocorrelation function of the input data.
+    """
+    acf = np.correlate(data, data, mode='full')
+    acf = acf[acf.size//2:]
+    acf /= acf[0]
+    if plot:
+        plt.plot(acf[:nlags])
+        plt.xlabel('Lag')
+        plt.ylabel('ACF')
+        plt.title('Autocorrelation Function')
+        plt.show()
+    return acf[:nlags]
+
+from scipy.linalg import hankel
+def zero_norm(data:np.ndarray, nlags:int):
+    """Check the zero-norm condition of pulse-output data
+
+    Args:
+        data (np.ndarray): The pulse-output data.
+        nlags (int): The number of lags for time delayed embedding.
+
+    Returns:
+        ratio (float): percentage of embedding vectors that satisfy the zero-norm condition.
+    """
+    if nlags <= 1:
+        return 1
+    else:
+        spike_sum = hankel(data[:-nlags+1], data[-nlags:]).sum(1)
+        return np.mean(spike_sum <= 1)
+
 
 if __name__ == '__main__':
     pass
