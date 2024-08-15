@@ -834,7 +834,7 @@ def apply_refractory(ref_L, spike_mask):
         spike_mask (ndarray): The updated spike mask with the refractory period applied.
 
     """
-    for unit_id in range(1, spike_mask.shape[1]):
+    for unit_id in range(spike_mask.shape[1]):
         previous_spike = None
         for i in range(spike_mask.shape[0]):
             if spike_mask[i, unit_id]:
