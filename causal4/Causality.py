@@ -12,11 +12,12 @@ from pathlib import PosixPath, Path
 
 class CausalityFileName(str):
     """
-        Typical example: TGIC2.0-K=1_1bin=0.50delay=0.00T=6.35e+03-minnie65_v661.dat
+        Typical example: TGIC2.0-K=1_1bin=0.50delay=0.00T=6.35e+03-minnie65_v661.npy
+        (old version : TGIC2.0-K=1_1bin=0.50delay=0.00T=6.35e+03-minnie65_v661.dat)
     """
     def __new__(cls, value):
         inst = super().__new__(cls, value)
-        items = value.split('-')[1:]
+        items = Path(value).stem.split('-')[1:]
         for key in ['K', 'bin', 'delay', 'T']:
             items[0] = items[0].replace(key, '')
         items[0] = items[0].split('=')
@@ -174,18 +175,21 @@ class CausalityEstimator(object):
             if self.shuffle:
                 return f"TGIC2.0-K={self.order[0]:d}_{self.order[1]:d}" \
                         + f"bin={self.dt:.2f}delay={delay:.2f}" \
-                        + f"T={self.T:.2e}-{self.spk_fname:s}_shuffle.dat"
+                        + f"T={self.T:.2e}-{self.spk_fname:s}_shuffle.npy"
             else:
                 return f"TGIC2.0-K={self.order[0]:d}_{self.order[1]:d}" \
                         + f"bin={self.dt:.2f}delay={delay:.2f}" \
-                        + f"T={self.T:.2e}-{self.spk_fname:s}.dat"
+                        + f"T={self.T:.2e}-{self.spk_fname:s}.npy"
 
     def _check_exist(self, delay:float=None):
         causality_full_fname = self.path / self.causality_fname(delay)
-        if os.path.exists(causality_full_fname):
+        if causality_full_fname.exists():
             return causality_full_fname
         else:
-            return False
+            if causality_full_fname.with_suffix('.dat').exists():
+                return causality_full_fname.with_suffix('.dat')
+            else:
+                return False
 
     def _run_estimation(self, delay:float=None, regen:bool=False, verbose:bool=False):
         """ Run the estimation process.
@@ -251,12 +255,17 @@ class CausalityEstimator(object):
         fname = self._check_exist(delay)
         
         if fname:
-            data = np.fromfile(fname, dtype=np.float64)
-            if data.shape[0] % (self.order[1]+12) != 0:
-                data = data[:-9].reshape((-1, self.order[1]+12))
-                print(f"this is an out-of-dated datafile, containing accuracy and threshold, won't be loaded.")
+            if fname.suffix == '.npy':
+                data = np.load(fname)
+            elif fname.suffix == '.dat':
+                data = np.fromfile(fname, dtype=np.float64)
+                if data.shape[0] % (self.order[1]+12) != 0:
+                    data = data[:-9].reshape((-1, self.order[1]+12))
+                    print(f"this is an out-of-dated datafile, containing accuracy and threshold, won't be loaded.")
+                else:
+                    data = data.reshape((-1, self.order[1]+12))
             else:
-                data = data.reshape((-1, self.order[1]+12))
+                raise ValueError("Unsupported file type.")
             
             columns = ['TE', 'pre_id', 'post_id', 'px', 'py', 'p0'] + \
                       [f'dp{i}' for i in range(1, self.order[1]+1)] + \

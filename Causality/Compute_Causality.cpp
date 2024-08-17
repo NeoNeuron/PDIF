@@ -275,7 +275,7 @@ void compute_GC_sum_DMI_NCC(vector<double>& z, int *order, int *m, double *s)
 
 
 void compute_causality(
-	vector<vector<double>> &z, int *order, int *m, int N, FILE *ofile,
+	vector<vector<double>> &z, int *order, int *m, int N, ofstream& ofile,
 	bool mask_toggle, vector<vector<double>> &mask_indices)
 {	
 	int l = order[1]; // order of y (presynaptic neuron)
@@ -283,10 +283,7 @@ void compute_causality(
 	int num_pairs = mask_toggle ? mask_indices[0].size() : N * N;
 	for (int id = 0; id < num_pairs; id++)  // i-->j
 	{
-		double *s;
-		s = new double[l + 12];
-		for (int i = 0; i < l + 12; i++)
-			s[i] = 0;
+		double* s = new double[l + 12]();
 
 		int pre_idx, post_idx;
 		if (mask_toggle)
@@ -298,7 +295,7 @@ void compute_causality(
 
 		// Comment below the calculate auto-correlation
 		if (pre_idx == post_idx) {
-			fwrite(s, sizeof(double), l + 12, ofile);
+			ofile.write(reinterpret_cast<const char*>(s), (l+12) * sizeof(double));
 			continue;
 		}
 
@@ -306,7 +303,7 @@ void compute_causality(
 		compute_s(z[id], order, m, s);
 		compute_GC_sum_DMI_NCC(z[id], order, m, s);
 
-		fwrite(s, sizeof(double), l + 12, ofile);
+		ofile.write(reinterpret_cast<const char*>(s), (l+12) * sizeof(double));
 
 		delete[]s;
 	}

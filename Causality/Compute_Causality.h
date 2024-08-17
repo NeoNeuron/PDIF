@@ -13,7 +13,7 @@ double compute_TE(vector<double>& z, int *m);
 void compute_GC_sum_DMI_NCC(vector<double>& z, int *order, int *m, double *s);
 
 void compute_causality(
-    vector<vector<double>> &z, int *order, int *m, int N, FILE *ofile,
+    vector<vector<double>> &z, int *order, int *m, int N, ofstream& ofile,
 	bool mask_toggle, vector<vector<double>> &mask_indices);
 
 #endif // !__COMPUTE_CAUSALITY_

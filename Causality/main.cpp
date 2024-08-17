@@ -5,7 +5,9 @@
 
 #define _CRT_SECURE_NO_WARNINGS
 #include <chrono>
+#include <iomanip>
 #include "common_header.h"
+#include "npy_io.h"
 int num_threads_openmp = 1;
 #include "Compute_Causality.h"
 #include "Run_model.h"
@@ -77,9 +79,6 @@ int main(int argc, char **argv)
     // Override config params with cml params
     po::store(po::parse_command_line(argc, argv, cml_options), vm);
     po::notify(vm);
-    // existing directory for output files;
-    // string dir;
-    // dir = vm["prefix"].as<string>();
 
     // define variables
     num_threads_openmp = vm["n_thread"].as<int>();
@@ -98,22 +97,16 @@ int main(int argc, char **argv)
 		// tau = delay/dt,  delay: x(n+tau+1), x(n+tau), y(n)
     double L, accuracy[4], threshold[4];
 
-    char input_filename[200];
-    char path[200];
     int m[2];		// pow(2.0,order_x) and pow(2,order_y)
-
-    FILE *FP;
 
     vector<int> order_vec;
 	str2vec(vm["order"].as<string>(), order_vec);
 	for (int i = 0; i < 2; i++)
 		order[i] = order_vec[i];
 
-	strcpy(input_filename, vm["spike_train_filename"].as<string>().c_str());
-	strcpy(path, vm["path"].as<string>().c_str());
-
+    string input_filename = vm["spike_train_filename"].as<string>();
 	// naming output folder 
-	strcat(path, "/");
+	string path = vm["path"].as<string>() + '/';
 
     // Output_filename();
 	k = order[1];
@@ -122,66 +115,93 @@ int main(int argc, char **argv)
 	order[2] = order[0] > order[1] ? order[0] : order[1];
 	order[2]++;
 
-	char str[500], buffer[100];
-
     // Run_model();
     int read_repeat, data_length, interval;
-	FILE *fp;
 
 	auto ct0 = chrono::steady_clock::now();
 	clock_t t0 = clock();
 
-	strcpy(str, path), strcat(str, input_filename), strcat(str, "_spike_train.dat");
-	fp = fopen(str, "rb");
-	if (fp == NULL)
-	{
-		printf("Error in read file: %s\n%s\n", path, input_filename);
-		exit(0);
+	string fp_str = path + input_filename + "_spike_train";
+	ifstream file;
+	file.open(fp_str + ".npy", ios::binary);
+	if (file.is_open()) {
+		if (verbose)
+			cout << "read file: " << fp_str << ".npy" << endl;
+		fp_str += ".npy";
+		file.close();
+	} else {
+		if (verbose) {
+			cout << "Error in read file: " << fp_str << ".npy" << endl;
+			cout << "try to read file: " << fp_str << ".dat ..." << endl;
+		}
+		file.open(fp_str + ".dat", ios::binary);
+		if (file.is_open()) {
+			if (verbose)
+				cout << "read file: " << fp_str << ".dat" << endl;
+			fp_str += ".dat";
+			file.close();
+		} else {
+			cout << "Error in read file: " << fp_str << ".dat" << endl;
+			throw std::runtime_error("Failed to open *.npy or *.dat file.");
+		}
 	}
 
-	//	 compute the probability distribution	
-	if(auto_Tmax)
-		Tmax = Find_Tmax(fp, verbose); // find the data time Tmax
+	if (auto_Tmax) {
+		if (verbose)
+			cout << "automatically detect Tmax: ";
+		Tmax = Find_Tmax(fp_str, verbose); // find the data time Tmax
+	}
 
 	if (Tmax / DT <= 0.99)
 	{
 		printf("Warning! Tmax=%0.3e < DT=%0.3e!\n", Tmax, DT);
-		printf("path:%s\nfilename:%s\n", path, input_filename);
+		cout << "path:" << path << endl;
+		cout << "filename:" << input_filename << endl;
 		Tmax = DT;
 	}
 	read_repeat = int(Tmax / DT + 0.01);
 
+	// compute the probability distribution	
 	// most memory cost
 	data_length = int(DT / dt);
 
-	char mask_fname[200];
+	string mask_fname;
 	bool mask_toggle = false;
 	vector<vector<double> > mask_indices(2);
     if (vm.count("mask_file")) {
-		strcpy(mask_fname, path); 
-		strcat(mask_fname, vm["mask_file"].as<string>().c_str());
-		FILE *fp_mask;
-		fp_mask = fopen(mask_fname, "rb");
-		if (fp_mask == NULL)
-		{
-			printf("Warning! can not open connect matrix file! %s \n", mask_fname);
-			//	exit(0);
+		mask_fname = path + vm["mask_file"].as<string>();
+		if (is_npy_file(fp_str)) {
+			vector<size_t> shape;
+			vector<double> tmp = load_npy<double>(mask_fname, shape);
+			for (int i = 0; i < 2; i++)
+				mask_indices[i] = vector<double>(tmp.begin() + i * shape[1], tmp.begin() + (i + 1) * shape[1]);
+			mask_toggle = true;
+			if (verbose)
+				cout << "mask on, and mask_size=" << shape[1] << endl;
+		} else {
+			ifstream fp_mask(mask_fname, ios::binary);
+			if (!fp_mask.is_open())
+				cout << "Warning! can not open connect matrix file! " << mask_fname << endl;
+			else {
+				if (verbose)
+					cout << "mask file: " << mask_fname << endl;
+				long int file_size;
+				double s;
+				fp_mask.seekg(0, ios::end);
+				file_size = fp_mask.tellg()/sizeof(double);
+				fp_mask.seekg(0, ios::beg);
+
+				for (int i = 0; i < 2; i++) {
+					mask_indices[i].resize(file_size/2, 0);
+					fp_mask.read(reinterpret_cast<char*>(mask_indices[i].data()), sizeof(double)*file_size/2);
+				}
+				fp_mask.close();
+				mask_toggle = true;
+				if (verbose)
+					cout << "mask on, and mask_size=" << mask_indices[0].size() << endl;
+			}
 		}
 
-		long int file_size;
-		double s;
-		fseek(fp_mask, 0, SEEK_END);
-		file_size = ftell(fp_mask)/sizeof(double);
-		fseek(fp_mask, 0, SEEK_SET);
-
-		for (int i = 0; i < 2; i++) {
-			mask_indices[i].resize(file_size/2, 0);
-			fread(&mask_indices[i][0], sizeof(double), file_size/2, fp_mask);	
-		}
-		std::fclose(fp_mask);
-		mask_toggle = true;
-		if (verbose)
-			printf("mask on, and mask_size=%d\n", mask_indices[0].size());
 	}
 
     // X[id][0/1]  | size=(N, DT/dt+1) | partial binarized spike train
@@ -194,10 +214,16 @@ int main(int argc, char **argv)
 	else
 		z.resize(N*N, vector<double>(2 * m[0] * m[1], 0));
 
+	if (is_npy_file(fp_str)) {
+		vector<size_t> shape;
+		file = load_npy_header<double>(fp_str, shape);
+	} else {
+		file.open(fp_str, ios::binary);
+	}
 	int num_pairs = mask_toggle ? mask_indices[0].size() : N * N;
 	for (int id = 0; id < read_repeat; id++)
 	{
-		read_data(fp, 1.0*id*data_length*dt, 1.0*(1 + id)*data_length*dt, dt, X, N);
+		read_data(file, 1.0*id*data_length*dt, 1.0*(1 + id)*data_length*dt, dt, X, N);
 		//Notice!  id*data_length may larger than MAX INT 2147483647
 
 		// shuffling data
@@ -222,7 +248,7 @@ int main(int argc, char **argv)
 		for (int i = 0; i < N; i++)
 			X[i].assign(data_length, 0);
 	}
-	std::fclose(fp);
+	file.close();
 
 	// Count the number of total events
 	L = 0;
@@ -243,25 +269,29 @@ int main(int argc, char **argv)
 	// compute TE(x_n+1+tau,x_n+tau,y_n), GC(x_n+1+tau,x_n+tau,y_n) 
 	// sum DMI(x_n+1+tau,y_n), CC(x_n+1+tau,y_n)
 
-	// format output filename
-    char output_filename[200];
-	sprintf(buffer, "TGIC2.0-K=%d_%dbin=%0.2fdelay=%0.2fT=%0.2e-", order[0], order[1], dt, delay, Tmax);
-	strcpy(str, path);
-	strcat(str, buffer);
-	strcat(str, input_filename);
-	if (shuffle_flag)
-		strcat(str, "_shuffle");
-	strcat(str, ".dat");
-	strcpy(output_filename, str);
+	// Format output filename using std::ostringstream with controlled precision
+    ostringstream oss;
+    oss << path;
+    oss << "TGIC2.0-K=" << order[0] << "_" << order[1]
+        << "bin=" << fixed << setprecision(2) << dt
+        << "delay=" << fixed << setprecision(2) << delay
+        << "T=" << scientific << setprecision(2) << Tmax << "-";
+    oss << input_filename;
+    if (shuffle_flag)
+        oss << "_shuffle";
+    oss << ".npy";
+    string output_filename = oss.str();
 
-	FP = fopen(output_filename, "wb");
+	ofstream ofile = save_npy_header<double>(
+		output_filename, {num_pairs, order[1] + 12});
+
 	if (verbose)
-		printf("save to file :%s\n\n", output_filename);
+		cout << "save to file :" << output_filename << endl << endl;
 
     // TE, GC, sum of DMI, sum of NCC^2 y-->x	
-	compute_causality(z, order, m, N, FP, mask_toggle, mask_indices);
+	compute_causality(z, order, m, N, ofile, mask_toggle, mask_indices);
 
-	std::fclose(FP);
+	ofile.close();
 
 	auto ct2 = chrono::steady_clock::now();
 	clock_t t2 = clock();

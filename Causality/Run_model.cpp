@@ -1,5 +1,6 @@
 #include "common_header.h"
 #include "Run_model.h"
+#include "npy_io.h"
 #include <vector>
 using namespace std;
 
@@ -27,28 +28,45 @@ void Print(vector<double>& a, char str[], int count_in_line)
 	}
 }
 
-double Find_Tmax(FILE *fp, bool verbose)
+double Find_Tmax(const string& fname, bool verbose)
 {
 	double s[2];
-	while (!feof(fp))
-		fread(s, sizeof(double), 2, fp);
+	ifstream file;
+	if (is_npy_file(fname)) {
+		vector<size_t> shape;
+		file = load_npy_header<double>(fname, shape);
+		std::cout << "Loaded array with shape: (";
+		if (verbose) {
+			for (size_t i = 0; i < shape.size(); ++i) {
+				std::cout << shape[i];
+				if (i < shape.size() - 1) std::cout << ", ";
+			}
+			std::cout << ")\n";
+		}
+		file.seekg(sizeof(double)*(shape[0]-1)*shape[1], ios::cur);
+		file.read(reinterpret_cast<char*>(s), sizeof(double)*2);
+	} else {	// dat file
+		file.open(fname, ios::binary);
+		while (!file.eof())
+			file.read(reinterpret_cast<char*>(s), sizeof(double)*2);
+	}
+	file.close();
 	if (verbose)
 		printf("T_max=%0.3e\n", s[0]);
-	rewind(fp);
 	return s[0];
 }
 
 // read data in [t0, t1)
-void read_data(
-	FILE *fp, double t0, double t1, double dt, 
+void read_data(ifstream& file, double t0, double t1, double dt, 
 	vector<vector<unsigned short int> >& X, int N)
 {
 	double s[2];
 	int node_id, time_id;
 
-	while (!feof(fp))
+	while (!file.eof())
 	{
-		if (fread(s, sizeof(double), 2, fp) != 2)
+		file.read(reinterpret_cast<char*>(s), sizeof(double)*2);
+		if (file.gcount() != sizeof(double)*2)
 			break;
 		if (s[0] >= t0 && s[0] < t1 && s[1] < N)
 		{
@@ -56,10 +74,11 @@ void read_data(
 			time_id = int((s[0] - t0) / dt);
 			X[node_id][time_id] = 1;
 		}
-		if (s[0] >= t1)
+		if (s[0] >= t1) {
+			file.seekg(-sizeof(double)*2, ios::cur);
 			break;
+		}
 	}
-	//	rewind(fp);
 }
 
 // y-->x  XX-Y- 101
