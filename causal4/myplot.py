@@ -208,10 +208,109 @@ def ReconstructionFigure(
     plt.tight_layout()
     return ax, ax_hist, ax_conn, texts
 
+def plot_conn_histogram(ax_conn, data, **kwargs):
+    edges = data['edges']['conn']
+    counts = data['hist']['conn']
+    ax_conn.bar(edges, counts, width=edges[1]-edges[0], **kwargs)
+    ax_conn.set_title('Structural Conn', fontsize=12)
+    ax_conn.set_yticks([])
+    ax_conn.spines['left'].set_visible(False)
+    return ax_conn
+
+def ReconstructionFigureTE(
+    data, sc_hist=False,
+    causal_hist_with_gt=True, ax=None):
+    RED, GREEN = '#D24735', '#7EB864'
+    if ax is None:
+        fig, ax = plt.subplots(1,1, figsize=(8,7))
+
+    ax_hist = inset_axes(ax, width="100%", height="100%",
+                bbox_to_anchor=(.30, .20, .60, .40),
+                bbox_transform=ax.transAxes, loc='center', 
+                axes_kwargs={'facecolor':[1,1,1,0]})
+    ax_hist.spines['left'].set_visible(False)
+    ax_hist.xaxis.set_major_locator(MaxNLocator(4, integer=True))
+    ax_hist.xaxis.set_major_formatter(sci_formatter)
+    # plot the distribution of connectivity weight if exist
+    if sc_hist and 'conn' in data['hist'] and hasattr(data['hist']['conn'], '__len__'):
+        ax_conn = inset_axes(ax, width="100%", height="100%",
+                    bbox_to_anchor=(.05, .40, .45, .3),
+                    bbox_transform=ax.transAxes, loc='center',)
+        ax_conn = plot_conn_histogram(ax_conn, data)
+    else:
+        ax_conn = None
+    if causal_hist_with_gt:
+        th_key = 'th_kmeans'
+        auc_key = 'auc_kmeans'
+        acc_key = 'acc_kmeans'
+        ppv_key = 'ppv_kmeans'
+        roc_key = 'roc_gt'
+    else:
+        th_key = 'th_gauss'
+        auc_key = 'auc_gauss'
+        acc_key = 'acc_gauss'
+        ppv_key = 'ppv_gauss'
+        roc_key = 'roc_blind'
+
+    key = 'TE'
+    data = data.loc[key].copy()
+    edges = data['edges']
+
+    if data[th_key] not in (np.nan, None):
+        ax_hist.axvline(data[th_key], ymax=0.9, lw=1, color='grey')
+
+    fpr, tpr = data[roc_key]
+    auc = data[auc_key]
+    label=line_rc[key]['label'] + f" : {auc:.3f}"
+    ax.plot(fpr, tpr, color='k', lw=2, label=label, clip_on=False)
+
+    if causal_hist_with_gt:
+        # KMeans clustering causal values
+        for hist_key, color in zip(('hist_conn', 'hist_disconn'), (GREEN, RED)):
+            counts = data[hist_key]
+            ax_hist.plot(edges, counts, color=color)
+    else:
+        # Double Gaussian Anaylsis
+        ax_hist.plot(edges, data['hist'], color='k', lw=1)
+
+        # plot double Gaussian based ROC
+        popt = data['log_norm_fit_pval']
+        # print(popt)
+        if not hasattr(popt, '__len__'):
+            popt = None
+        if popt is not None:
+            ax_hist.plot(edges, Gaussian(edges, popt[1], popt[3])*(1-popt[0]), lw=2, color=RED)
+            ax_hist.plot(edges, Gaussian(edges, popt[2], popt[4]) * (popt[0]), lw=2, color=GREEN)
+
+    # print acc, ppv
+    acc_mean = data[acc_key]
+    ppv_mean = data[ppv_key]
+    texts = []
+    texts.append(ax.text(0.15, 0.90, f"acc={acc_mean*100:.2f}%", fontsize=18, transform=ax.transAxes))
+    texts.append(ax.text(0.15, 0.83, f"ppv={ppv_mean*100:.2f}%", fontsize=18, transform=ax.transAxes))
+
+    format_xticks(ax_hist, (edges[0], edges[-1]))
+    ax_hist.set_ylim(0)
+    ax_hist.set_yticks([])
+    ax_hist.set_xlabel('Causal value')
+    ax=roc_formatter(ax)
+    ax.set_ylabel(ax.get_ylabel(), fontsize=25)
+    ax.set_xlabel(ax.get_xlabel(), fontsize=25)
+    # ax.legend(loc='upper left', bbox_to_anchor=(0.55, 0.95), fontsize=14)
+
+    plt.tight_layout()
+    return ax, ax_hist, ax_conn, texts
+
 def reconstruction_illustration(fig_data:pd.DataFrame):
     fig, ax = plt.subplots(1,2, figsize=(13,6))
     ReconstructionFigure(fig_data, sc_hist=True, causal_hist_with_gt=True,  ax=ax[0])
     ReconstructionFigure(fig_data, sc_hist=True, causal_hist_with_gt=False, ax=ax[1])
+    return fig
+
+def reconstruction_illustration_TE(fig_data:pd.DataFrame):
+    fig, ax = plt.subplots(1,2, figsize=(13,6))
+    ReconstructionFigureTE(fig_data, sc_hist=True, causal_hist_with_gt=True,  ax=ax[0])
+    ReconstructionFigureTE(fig_data, sc_hist=True, causal_hist_with_gt=False, ax=ax[1])
     return fig
 
 def plot_raster(file_dir, xrange:tuple=(0,1000),

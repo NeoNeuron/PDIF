@@ -282,7 +282,7 @@ def Double_Gaussian_Analysis(counts, bins, p0=None):
             popt[1], popt[2] = popt[2], popt[1]
             popt[3], popt[4] = popt[4], popt[3]
         x_grid = np.linspace(popt[1], popt[2], 10000)
-        optimal_threshold = x_grid[np.argmin((1-popt[0])*np.abs(Gaussian(x_grid, popt[1], popt[3])-popt[0]*Gaussian(x_grid, popt[2], popt[4])))]
+        optimal_threshold = x_grid[np.argmin(np.abs((1-popt[0])*Gaussian(x_grid, popt[1], popt[3])-popt[0]*Gaussian(x_grid, popt[2], popt[4])))]
 
         false_cumsum = np.cumsum(Gaussian(bins[:-1], popt[1], popt[3]))
         false_cumsum /= false_cumsum[-1]
@@ -300,13 +300,13 @@ def EM(data, p0=None):
     else:
         gmm = GaussianMixture(n_components=2, covariance_type='full', weights_init=[p0[0], 1-p0[0]], means_init=[[p0[1]], [p0[2]]], precisions_init=[[[1/p0[3]]], [[1/p0[4]]]])
     gmm.fit(data.reshape(-1,1))
-    if gmm.means_[0] <= gmm.means_[1]:
+    if gmm.means_[0,0] <= gmm.means_[1,0]:
         popt = [gmm.weights_[1], gmm.means_[0,0], gmm.means_[1,0], gmm.covariances_[0,0,0], gmm.covariances_[1,0,0]]
     else:
         popt = [gmm.weights_[0], gmm.means_[1,0], gmm.means_[0,0], gmm.covariances_[1,0,0], gmm.covariances_[0,0,0]]
     # calculate threshold, find crossing point of two Gaussian
     x_grid = np.linspace(popt[1], popt[2], 10000)
-    optimal_threshold = x_grid[np.argmin((1-popt[0])*np.abs(Gaussian(x_grid, popt[1], popt[3])-popt[0]*Gaussian(x_grid, popt[2], popt[4])))]
+    optimal_threshold = x_grid[np.argmin(np.abs((1-popt[0])*Gaussian(x_grid, popt[1], popt[3])-popt[0]*Gaussian(x_grid, popt[2], popt[4])))]
 
     bins = np.linspace(data.min(), data.max(), 100)
     false_cumsum = np.cumsum(Gaussian(bins, popt[1], popt[3]))
@@ -545,24 +545,39 @@ def match_features(data:pd.DataFrame, N:int, conn_file:str=None, weight_on:bool=
 
     # load connectivity matrix 
     if conn_file is not None:
-        conn_raw = np.fromfile(conn_file, dtype=float)
-        conn_weight = None
-        if conn_raw.shape[0] >= N*N:
-            print('>> matching: dense connectivity matrix.')
-            conn = conn_raw[:int(N*N)].reshape(N,N).astype(bool)
-            pre_id, post_id = np.where(conn)
-
-            if conn_raw.shape[0] > N*N:
-                conn_weight = conn_raw[int(N*N):].reshape(N,N).astype(float)
-                conn_weight = conn_weight[pre_id, post_id]
-        else:
-            print('>> matching: sparse connectivity matrix.')
-            if weight_on:
-                conn_raw = conn_raw.reshape(3,-1)
-                pre_id, post_id, conn_weight = conn_raw
+        conn_file = Path(conn_file)
+        if conn_file.suffix == '.npy':
+            conn_raw = np.load(conn_file)
+            if conn_raw.shape[0] != conn_raw.shape[1]:
+                print('>> matching: sparse connectivity matrix.')
+                if conn_raw.shape[0] == 2:
+                    pre_id, post_id = (conn_raw).astype(int)
+                elif conn_raw.shape[1] == 2:
+                    pre_id, post_id = (conn_raw.T).astype(int)
             else:
-                conn_raw = conn_raw.reshape(2,-1)
-                pre_id, post_id = conn_raw
+                print('>> matching: dense connectivity matrix.')
+                conn = conn_raw.astype(bool)
+                pre_id, post_id = np.where(conn)
+            conn_weight = None
+        elif conn_file.suffix == '.dat':
+            conn_raw = np.fromfile(conn_file, dtype=float)
+            conn_weight = None
+            if conn_raw.shape[0] >= N*N:
+                print('>> matching: dense connectivity matrix.')
+                conn = conn_raw[:int(N*N)].reshape(N,N).astype(bool)
+                pre_id, post_id = np.where(conn)
+
+                if conn_raw.shape[0] > N*N:
+                    conn_weight = conn_raw[int(N*N):].reshape(N,N).astype(float)
+                    conn_weight = conn_weight[pre_id, post_id]
+            else:
+                print('>> matching: sparse connectivity matrix.')
+                if weight_on:
+                    conn_raw = conn_raw.reshape(3,-1)
+                    pre_id, post_id, conn_weight = conn_raw
+                else:
+                    conn_raw = conn_raw.reshape(2,-1)
+                    pre_id, post_id = conn_raw
 
         conn_pairs = pd.DataFrame(
             {'pre_id':pre_id, 'post_id':post_id, 'connection':np.ones_like(pre_id, dtype=int)})
@@ -779,6 +794,200 @@ def reconstruction_analysis(data: pd.DataFrame,
         
     return data_recon, pd.DataFrame(data_fig)
 
+def reconstruction_analysis_TE(data: pd.DataFrame,
+                            hist_range: tuple = None,
+                            nbins: int = 100,
+                            fit_p0: list = None,
+                            EI_mask: str = None,
+                            hist_type: str = 'log', # not implemented yet
+                            weight_hist_type: str = 'linear',
+                            algorithm:str='curve_fit') -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    Perform reconstruction analysis on the given data.
+
+    Args:
+        data (pd.DataFrame): The input data for analysis.
+        hist_range (tuple, optional): The range of histogram value. Defaults to None.
+        nbins (int, optional): The number of bins for histogram. Defaults to 100.
+        fit_p0 (list, optional): The initial parameters for 2-pop kmeans and bimodal Gaussian fitting.
+                                 Defaults to None.
+        EI_mask (str, optional): The mask for filtering data based on cell E/I type.
+                                 Defaults to None.
+        hist_type (str, optional): The type of histogram for causality values and dp values.
+                                   Defaults to 'log'. [TODO] not implemented yet.
+        weight_hist_type (str, optional): The type of histogram for connection strength.
+                                          Defaults to 'linear'.
+        algorithm (str, optional): The algorithm for fitting GMM. Options: 'curve_fit', 'EM'.
+                                   Defaults to 'fit'.
+
+    Returns:
+        Tuple[pd.DataFrame, pd.DataFrame]:
+            A tuple containing the reconstructed data and the analysis results.
+            Note: if ground truth is not available, then the reconstruction performance won't be evaluated.
+
+    Raises:
+        ValueError: If the EI_mask is invalid.
+
+    """
+    fig_data_keys = ['roc_gt', 'roc_blind', 
+        'hist', 'hist_conn', 'hist_disconn', 'hist_error', 'edges', 
+        'log_norm_fit_pval', 'th_gauss', 'th_kmeans', 
+        'acc_gauss', 'acc_kmeans', 'ppv_gauss', 'ppv_kmeans',
+        'auc_gauss', 'auc_kmeans',
+    ]
+    data_fig = {key: {} for key in fig_data_keys}
+    data_recon = data.copy()
+    
+    if EI_mask is not None:
+        if EI_mask == 'E':
+            data_recon = data_recon[data_recon['pre_cell_type'].eq('E')]
+        elif EI_mask == 'I':
+            data_recon = data_recon[data_recon['pre_cell_type'].eq('E')]
+        else:
+            raise ValueError('EI_mask error!')
+
+    # merge connection strength if exist
+    if 'weight' in data_recon:
+        if weight_hist_type == 'log':
+            counts, bins = np.histogram(
+                np.log10(data_recon[data_recon['connection'].eq(1)]['weight']), bins=40)
+        elif weight_hist_type == 'linear':
+            counts, bins = np.histogram(
+                data_recon[data_recon['connection'].eq(1)]['weight'], bins=40)
+        else:
+            raise ValueError('weight_hist_type error!')
+        for key in data_fig.keys():
+            if key == 'hist':
+                data_fig[key]['conn']  = counts.copy()
+            elif key == 'edges':
+                data_fig[key]['conn'] = bins[:-1].copy()
+            else:
+                data_fig[key]['conn'] = np.nan
+
+    if 'connection' in data_recon:
+        ratio = data_recon['connection'].mean()
+
+    if hist_range is None:
+        # determine histogram value range
+        hist_range = (np.floor(data_recon['log-TE'].min()),
+                      np.ceil(data_recon['log-TE'].max()))
+
+    counts, bins = np.histogram(data_recon['log-dp'], bins=nbins, density=True)
+    for key in data_fig.keys():
+        if key == 'hist':
+            data_fig[key]['dp']  = counts.copy()
+        elif key == 'edges':
+            data_fig[key]['dp'] = bins[:-1].copy()
+        else:
+            data_fig[key]['dp'] = np.nan
+
+    key = 'TE'
+    if 'connection' in data_recon:
+        counts_total = np.zeros(nbins)
+        for i, hist_key in enumerate(('hist_disconn', 'hist_conn')):
+            buffer = data_recon[data_recon['connection'].eq(i)][f'log-{key}']
+            if len(buffer)>0:
+                counts, bins = np.histogram(buffer, bins=nbins, range=hist_range, density=True)
+            else:
+                counts, bins = np.histogram(buffer, bins=nbins, range=hist_range)
+                counts = counts.astype(float)
+            counts *= np.abs(1-i-ratio)
+            counts_total += counts.copy()
+            data_fig[hist_key][key] = counts.copy()
+        data_fig['edges'][key] = bins[:-1].copy()
+        data_fig['hist'][key] = counts_total.copy()
+    else:
+        counts_total, bins = np.histogram(data_recon[f'log-{key}'], bins=nbins, range=hist_range, density=True)
+        data_fig['edges'][key] = bins[:-1].copy()
+        data_fig['hist'][key] = counts_total.copy()
+        data_fig['hist_conn'][key] = np.nan
+        data_fig['hist_disconn'][key] = np.nan
+
+    # KMeans clustering causal values
+    if fit_p0 is None:
+        if 'connection' in data_recon:
+            disconn_peak_id = data_fig['hist_disconn'][key].argmax()
+            conn_peak_id = data_fig['hist_conn'][key].argmax()
+            fit_p0 = [0.5, bins[disconn_peak_id], bins[conn_peak_id], .1, .1]
+        else:
+            fit_p0 = [0.5, bins[data_fig['hist'][key].argmax()], bins[data_fig['hist'][key].argmax()], .1, .1]
+    try:
+        th_kmeans = kmeans_1d(data_recon[f'log-{key}'].to_numpy(), np.array([[fit_p0[1]],[fit_p0[2]]]))
+        data_fig['th_kmeans'][key] = th_kmeans
+        data_recon[f'recon-kmeans-{key}'] = (data_recon[f'log-{key}'] >= th_kmeans).astype(int)
+        if 'connection' in data_recon:
+            error_mask = np.logical_xor(data_recon['connection'], data_recon[f'recon-kmeans-{key}'])
+            data_fig['acc_kmeans'][key] = 1-error_mask.sum()/len(error_mask)
+            data_fig['ppv_kmeans'][key] = (data_recon['connection']*data_recon[f'recon-kmeans-{key}']).sum()/data_recon[f'recon-kmeans-{key}'].sum()
+        else:
+            data_fig['acc_kmeans'][key] = np.nan
+            data_fig['ppv_kmeans'][key] = np.nan
+    except:
+        print("Warning: KMeans clustering failed!")
+        data_recon[f'recon-kmeans-{key}'] = np.nan
+        data_fig['th_kmeans'][key] = np.nan
+        data_fig['acc_kmeans'][key] = np.nan
+        data_fig['ppv_kmeans'][key] = np.nan
+
+    # Double Gaussian Anaylsis
+    if algorithm == 'curve_fit':
+        popt, th_gauss, fpr, tpr = Double_Gaussian_Analysis(counts_total, bins, p0=fit_p0)
+    elif algorithm == 'EM':
+        popt, th_gauss, fpr, tpr = EM(data_recon[f'log-{key}'].to_numpy(), p0=fit_p0)
+    if popt is not None:
+        data_fig['th_gauss'][key] = th_gauss
+        data_fig['log_norm_fit_pval'][key] = popt
+        data_fig['roc_blind'][key] = np.vstack((fpr, tpr))
+        # plot double Gaussian based ROC
+        auc = -np.sum(np.diff(fpr)*(tpr[1:]+tpr[:-1])/2)
+        data_fig['auc_gauss'][key] = auc
+
+        # calculate reconstruction accuracy
+        data_recon[f'recon-gauss-{key}'] = (data_recon[f'log-{key}'] >= th_gauss).astype(int)
+        if 'connection' in data_recon:
+            error_mask = np.logical_xor(data_recon['connection'], data_recon[f'recon-gauss-{key}'])
+            data_fig['acc_gauss'][key] = 1-error_mask.sum()/len(error_mask)
+            data_fig['ppv_gauss'][key] = (data_recon['connection']*data_recon[f'recon-gauss-{key}']).sum()/data_recon[f'recon-gauss-{key}'].sum()
+            counts_error, _ = np.histogram(data_recon[f'log-{key}'][error_mask], bins=nbins, range=hist_range, density=True)
+            data_fig['hist_error'][key] = counts_error.copy()
+        else:
+            data_fig['acc_gauss'][key] = np.nan
+            data_fig['ppv_gauss'][key] = np.nan
+            data_fig['hist_error'][key] = np.nan
+    else:
+        print("Warning: Double Gaussian Anaylsis failed!")
+        data_recon[f'recon-gauss-{key}'] = np.nan
+        data_fig['th_gauss'][key] = np.nan
+        data_fig['log_norm_fit_pval'][key] = np.nan
+        data_fig['roc_blind'][key] = np.nan
+        data_fig['auc_gauss'][key] = np.nan
+        data_fig['acc_gauss'][key] = np.nan
+        data_fig['ppv_gauss'][key] = np.nan
+        data_fig['hist_error'][key] = np.nan
+
+    if 'connection' in data_recon:
+        fpr, tpr, _ = roc_curve(data_recon['connection'], data_recon[f'log-{key}'])
+        data_fig['roc_gt'][key] = np.vstack((fpr, tpr))
+        try:
+            auc = roc_auc_score(data_recon['connection'], data_recon[f'log-{key}'])
+        except ValueError:
+            print("Warning: only one class, AUC calculation error!")
+            auc = np.nan
+    else:
+        data_fig['roc_gt'][key] = np.nan
+        auc = np.nan
+    data_fig['auc_kmeans'][key] = auc
+
+    # Reorder columns in data
+    if 'connection' in data_recon:
+        new_columns = ['pre_id', 'post_id', 'connection', 'recon-kmeans-TE', 'recon-gauss-TE', 'log-TE', 'log-GC', 'log-MI', 'log-CC', 'log-dp']
+    else:
+        new_columns = ['pre_id', 'post_id', 'recon-kmeans-TE', 'recon-gauss-TE', 'log-TE', 'log-GC', 'log-MI', 'log-CC', 'log-dp']
+    other_columns = [col for col in data_recon.columns if col not in new_columns]
+    data_recon = data_recon[new_columns + other_columns]
+        
+    return data_recon, pd.DataFrame(data_fig)
+
 def optimal_delay_estimator(estimator:CausalityEstimator, delays:np.array):
     original_delay = estimator.delay
     estimator.get_optimal_delay(delays, mode=1)
@@ -877,8 +1086,12 @@ def binarize(file_dir, N:int, threshold:float,
             out_file = file_dir.parent / (file_dir.stem.split('_')[0] + f'th={threshold:.2f}ref={ref:.2f}_spike_train.dat')
 
     # read dt value
-    buff = np.fromfile(file_dir, dtype=float, count=2*(N+1)).reshape(2,N+1)
-    dt = buff[1,0] - buff[0,0]
+    if file_dir.suffix == '.dat':
+        buff = np.fromfile(file_dir, dtype=float, count=2*(N+1)).reshape(2,N+1)
+        dt = buff[1,0] - buff[0,0]
+    elif file_dir.suffix == '.npy':
+        buff = np.load(file_dir, mmap_mode='r')
+        dt = buff[1,0] - buff[0,0]
     if ref is not None:
         ref_L = int(np.ceil(ref/dt))
         if ref % dt == 0:
@@ -904,8 +1117,12 @@ def binarize(file_dir, N:int, threshold:float,
 
         offset_counter = 0
         for start, period in tranges:
-            buff = np.fromfile(file_dir, dtype=float, count=int(period*(N+1)), offset=offset_counter).reshape(-1,N+1)
-            offset_counter += int(period*(N+1)*8)
+            if file_dir.suffix == '.dat':
+                buff = np.fromfile(file_dir, dtype=float, count=int(period*(N+1)), offset=offset_counter).reshape(-1,N+1)
+                offset_counter += int(period*(N+1)*8)
+            elif file_dir.suffix == '.npy':
+                buff = np.load(file_dir, mmap_mode='c')[offset_counter:offset_counter+int(period)]
+                offset_counter += int(period)
             time = buff[:,0]
             x = buff[:,1:]
 

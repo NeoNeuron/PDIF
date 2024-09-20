@@ -170,7 +170,7 @@ int main(int argc, char **argv)
 	vector<vector<double> > mask_indices(2);
     if (vm.count("mask_file")) {
 		mask_fname = path + vm["mask_file"].as<string>();
-		if (is_npy_file(fp_str)) {
+		if (is_npy_file(mask_fname)) {
 			vector<size_t> shape;
 			vector<double> tmp = load_npy<double>(mask_fname, shape);
 			for (int i = 0; i < 2; i++)
@@ -252,13 +252,20 @@ int main(int argc, char **argv)
 
 	// Count the number of total events
 	L = 0;
-	if (mask_toggle) {
-		for (int i = 0; i < 2 * m[0] * m[1]; i++)
-			L += z[0][i];
-	} else {
-		for (int i = 0; i < 2 * m[0] * m[1]; i++)
-			L += z[1][i];
+	size_t id_nonzero = 0;
+	for (int i = 0; i < num_pairs; i++) {  // y-->x
+		int x, y;
+		if (mask_toggle)	// y: pre, x: post
+			y = mask_indices[0][i], x = mask_indices[1][i];
+		else
+			y = i / N, x = i % N;
+		if (x != y) {
+			id_nonzero = i;
+			break;
+		}
 	}
+	for (int i = 0; i < 2 * m[0] * m[1]; i++)
+		L += z[id_nonzero][i];
 
 	for (auto i = z.begin(); i != z.end(); i++)
 		for (auto j = (*i).begin(); j != (*i).end(); j++)
