@@ -54,7 +54,7 @@ def hist_causal_with_conn_mask(data_fig:pd.DataFrame, hist_range:tuple=None)->No
     """
 
     fig, ax = plt.subplots(1,2,figsize=(10,4))
-    print(data_fig['acc_kmeans'].dropna())
+    print(data_fig['acc_svm'].dropna())
 
     if 'conn' in data_fig.index:
         axins = inset_axes(ax[0], width="100%", height="100%",
@@ -73,9 +73,9 @@ def hist_causal_with_conn_mask(data_fig:pd.DataFrame, hist_range:tuple=None)->No
     for key in ('CC', 'MI', 'GC', 'TE'):
         for conn_key, linestyle in zip(('hist_conn', 'hist_disconn'), ('-', ':')):
             ax[0].plot(data_fig['edges'][key], data_fig[conn_key][key], ls=linestyle, **line_rc[key])
-        ax[0].axvline(data_fig['th_kmeans'][key], color=line_rc[key]['color'], ls='--')
+        ax[0].axvline(data_fig['th_svm'][key], color=line_rc[key]['color'], ls='--')
         fpr, tpr = data_fig['roc_gt'][key]
-        label = line_rc[key]['label'] + f" : {data_fig['auc_kmeans'][key]:.2f}"
+        label = line_rc[key]['label'] + f" : {data_fig['auc_svm'][key]:.2f}"
         ax[1].plot(fpr, tpr, lw=line_rc[key]['lw'], color=line_rc[key]['color'], label=label)[0].set_clip_on(False)
     ax[0].set_ylabel('Probability distribution')
     ax[0].set_xlabel('Causal value')
@@ -145,10 +145,10 @@ def ReconstructionFigure(
     else:
         ax_conn = None
     if causal_hist_with_gt:
-        th_key = 'th_kmeans'
-        auc_key = 'auc_kmeans'
-        acc_key = 'acc_kmeans'
-        ppv_key = 'ppv_kmeans'
+        th_key = 'th_svm'
+        auc_key = 'auc_svm'
+        acc_key = 'acc_svm'
+        ppv_key = 'ppv_svm'
         roc_key = 'roc_gt'
     else:
         th_key = 'th_gauss'
@@ -158,6 +158,7 @@ def ReconstructionFigure(
         roc_key = 'roc_blind'
     for key in ('CC', 'MI', 'GC', 'TE'):
         edges = data['edges'][key]
+        edges = edges + (edges[1] - edges[0])/2
 
         if data[th_key][key] not in (np.nan, None):
             ax_hist.axvline(data[th_key][key], ymax=0.9, lw=1, color=line_rc[key]['color'])
@@ -168,7 +169,7 @@ def ReconstructionFigure(
         ax.plot(fpr, tpr, color=line_rc[key]['color'], lw=line_rc[key]['lw']*2, label=label)[0].set_clip_on(False)
 
         if causal_hist_with_gt:
-            # KMeans clustering causal values
+            # svm classification causal values
             for linestyle, hist_key in zip(('-', ':'), ('hist_conn', 'hist_disconn')):
                 counts = data[hist_key][key]
                 ax_hist.plot(edges, counts, ls=linestyle, **line_rc[key])
@@ -240,10 +241,10 @@ def ReconstructionFigureTE(
     else:
         ax_conn = None
     if causal_hist_with_gt:
-        th_key = 'th_kmeans'
-        auc_key = 'auc_kmeans'
-        acc_key = 'acc_kmeans'
-        ppv_key = 'ppv_kmeans'
+        th_key = 'th_svm'
+        auc_key = 'auc_svm'
+        acc_key = 'acc_svm'
+        ppv_key = 'ppv_svm'
         roc_key = 'roc_gt'
     else:
         th_key = 'th_gauss'
@@ -254,7 +255,7 @@ def ReconstructionFigureTE(
 
     key = 'TE'
     data = data.loc[key].copy()
-    edges = data['edges']
+    edges = data['edges'] + (data['edges'][1] - data['edges'][0])/2
 
     if data[th_key] not in (np.nan, None):
         ax_hist.axvline(data[th_key], ymax=0.9, lw=1, color='grey')
@@ -265,7 +266,7 @@ def ReconstructionFigureTE(
     ax.plot(fpr, tpr, color='k', lw=2, label=label, clip_on=False)
 
     if causal_hist_with_gt:
-        # KMeans clustering causal values
+        # SVM classification causal values
         for hist_key, color in zip(('hist_conn', 'hist_disconn'), (GREEN, RED)):
             counts = data[hist_key]
             ax_hist.plot(edges, counts, color=color)

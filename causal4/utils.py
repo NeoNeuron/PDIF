@@ -12,6 +12,7 @@ from .Causality import CausalityEstimator
 from joblib import Parallel, delayed
 from sklearn.cluster import KMeans
 from sklearn.mixture import GaussianMixture
+from sklearn.svm import SVC
 
 
 def spk2bin(spike_train:np.ndarray, dt:float, tmax:float=None)->np.ndarray:
@@ -224,6 +225,19 @@ def STA(xdata:np.ndarray, spk_data:np.ndarray, pair:np.ndarray, data_len:int, ha
     sta /= np.sum(spk_data[:,1]==1)
     return delay,sta
 
+def svm_1d(X:np.ndarray, y:np.ndarray):
+    """Perform SVM classification on 1d data.
+
+    Args:
+        X (np.ndarray): data to classify, 1d.
+        y (np.ndarray): label of data.
+
+    Returns:
+        threshold (float): classification boundary of 1d data X.
+    """
+    clf = SVC(kernel='linear', max_iter=-1, tol=1.0).fit(X.reshape(-1,1), y)
+    return clf.support_vectors_.mean()
+
 def kmeans_1d(X:np.ndarray, init='kmeans++', return_label:bool=False):
     """Perform kmeans clustering on 1d data.
 
@@ -235,9 +249,13 @@ def kmeans_1d(X:np.ndarray, init='kmeans++', return_label:bool=False):
         threshold (float): clustering boundary of 1d data X.
         labels (np.ndarray, optional): kmeans label.
     """
-    kmeans = KMeans(n_clusters=2, max_iter=1, init=init).fit(X.reshape(-1,1))
+    kmeans = KMeans(n_clusters=2, max_iter=1000, init=init).fit(X.reshape(-1,1))
     km_center_order = np.argsort(kmeans.cluster_centers_.flatten())
-    threshold = 0.5*(X[kmeans.labels_==km_center_order[0]].max() + X[kmeans.labels_==km_center_order[1]].min())
+    # threshold = 0.5*(X[kmeans.labels_==km_center_order[0]].max() + X[kmeans.labels_==km_center_order[1]].min())
+    pop1, pop2 = X[kmeans.labels_==km_center_order[0]], X[kmeans.labels_==km_center_order[1]]
+    mean1, mean2 = pop1.mean(), pop2.mean()
+    std1, std2 = pop1.std(), pop2.std()
+    threshold = mean1 + (std1)/(std1+std2)*(mean2-mean1)
     if return_label:
         return threshold, kmeans.labels_
     else:
@@ -615,7 +633,7 @@ def reconstruction_analysis(data: pd.DataFrame,
         data (pd.DataFrame): The input data for analysis.
         hist_range (tuple, optional): The range of histogram value. Defaults to None.
         nbins (int, optional): The number of bins for histogram. Defaults to 100.
-        fit_p0 (list, optional): The initial parameters for 2-pop kmeans and bimodal Gaussian fitting.
+        fit_p0 (list, optional): The initial parameters for bimodal Gaussian fitting.
                                  Defaults to None.
         EI_mask (str, optional): The mask for filtering data based on cell E/I type.
                                  Defaults to None.
@@ -637,9 +655,9 @@ def reconstruction_analysis(data: pd.DataFrame,
     """
     fig_data_keys = ['roc_gt', 'roc_blind', 
         'hist', 'hist_conn', 'hist_disconn', 'hist_error', 'edges', 
-        'log_norm_fit_pval', 'th_gauss', 'th_kmeans', 
-        'acc_gauss', 'acc_kmeans', 'ppv_gauss', 'ppv_kmeans',
-        'auc_gauss', 'auc_kmeans',
+        'log_norm_fit_pval', 'th_gauss', 'th_svm', 
+        'acc_gauss', 'acc_svm', 'ppv_gauss', 'ppv_svm',
+        'auc_gauss', 'auc_svm',
     ]
     data_fig = {key: {} for key in fig_data_keys}
     data_recon = data.copy()
@@ -709,7 +727,7 @@ def reconstruction_analysis(data: pd.DataFrame,
             data_fig['hist_conn'][key] = np.nan
             data_fig['hist_disconn'][key] = np.nan
 
-        # KMeans clustering causal values
+        # SVM classification causal values
         if fit_p0 is None:
             if 'connection' in data_recon:
                 disconn_peak_id = data_fig['hist_disconn'][key].argmax()
@@ -718,22 +736,22 @@ def reconstruction_analysis(data: pd.DataFrame,
             else:
                 fit_p0 = [0.5, bins[data_fig['hist'][key].argmax()], bins[data_fig['hist'][key].argmax()], .1, .1]
         try:
-            th_kmeans = kmeans_1d(data_recon[f'log-{key}'].to_numpy(), np.array([[fit_p0[1]],[fit_p0[2]]]))
-            data_fig['th_kmeans'][key] = th_kmeans
-            data_recon[f'recon-kmeans-{key}'] = (data_recon[f'log-{key}'] >= th_kmeans).astype(int)
+            th_svm = svm_1d(data_recon[f'log-{key}'].to_numpy(), data_recon['connection'].to_numpy())
+            data_fig['th_svm'][key] = th_svm
+            data_recon[f'recon-svm-{key}'] = (data_recon[f'log-{key}'] >= th_svm).astype(int)
             if 'connection' in data_recon:
-                error_mask = np.logical_xor(data_recon['connection'], data_recon[f'recon-kmeans-{key}'])
-                data_fig['acc_kmeans'][key] = 1-error_mask.sum()/len(error_mask)
-                data_fig['ppv_kmeans'][key] = (data_recon['connection']*data_recon[f'recon-kmeans-{key}']).sum()/data_recon[f'recon-kmeans-{key}'].sum()
+                error_mask = np.logical_xor(data_recon['connection'], data_recon[f'recon-svm-{key}'])
+                data_fig['acc_svm'][key] = 1-error_mask.sum()/len(error_mask)
+                data_fig['ppv_svm'][key] = (data_recon['connection']*data_recon[f'recon-svm-{key}']).sum()/data_recon[f'recon-svm-{key}'].sum()
             else:
-                data_fig['acc_kmeans'][key] = np.nan
-                data_fig['ppv_kmeans'][key] = np.nan
+                data_fig['acc_svm'][key] = np.nan
+                data_fig['ppv_svm'][key] = np.nan
         except:
-            print("Warning: KMeans clustering failed!")
-            data_recon[f'recon-kmeans-{key}'] = np.nan
-            data_fig['th_kmeans'][key] = np.nan
-            data_fig['acc_kmeans'][key] = np.nan
-            data_fig['ppv_kmeans'][key] = np.nan
+            print("Warning: no ground truth, SVM classification failed!")
+            data_recon[f'recon-svm-{key}'] = np.nan
+            data_fig['th_svm'][key] = np.nan
+            data_fig['acc_svm'][key] = np.nan
+            data_fig['ppv_svm'][key] = np.nan
 
         # Double Gaussian Anaylsis
         if algorithm == 'curve_fit':
@@ -782,13 +800,13 @@ def reconstruction_analysis(data: pd.DataFrame,
         else:
             data_fig['roc_gt'][key] = np.nan
             auc = np.nan
-        data_fig['auc_kmeans'][key] = auc
+        data_fig['auc_svm'][key] = auc
 
     # Reorder columns in data
     if 'connection' in data_recon:
-        new_columns = ['pre_id', 'post_id', 'connection', 'recon-kmeans-TE', 'recon-gauss-TE', 'log-TE', 'log-GC', 'log-MI', 'log-CC', 'log-dp']
+        new_columns = ['pre_id', 'post_id', 'connection', 'recon-svm-TE', 'recon-gauss-TE', 'log-TE', 'log-GC', 'log-MI', 'log-CC', 'log-dp']
     else:
-        new_columns = ['pre_id', 'post_id', 'recon-kmeans-TE', 'recon-gauss-TE', 'log-TE', 'log-GC', 'log-MI', 'log-CC', 'log-dp']
+        new_columns = ['pre_id', 'post_id', 'recon-svm-TE', 'recon-gauss-TE', 'log-TE', 'log-GC', 'log-MI', 'log-CC', 'log-dp']
     other_columns = [col for col in data_recon.columns if col not in new_columns]
     data_recon = data_recon[new_columns + other_columns]
         
@@ -809,7 +827,7 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
         data (pd.DataFrame): The input data for analysis.
         hist_range (tuple, optional): The range of histogram value. Defaults to None.
         nbins (int, optional): The number of bins for histogram. Defaults to 100.
-        fit_p0 (list, optional): The initial parameters for 2-pop kmeans and bimodal Gaussian fitting.
+        fit_p0 (list, optional): The initial parameters for bimodal Gaussian fitting.
                                  Defaults to None.
         EI_mask (str, optional): The mask for filtering data based on cell E/I type.
                                  Defaults to None.
@@ -831,9 +849,9 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
     """
     fig_data_keys = ['roc_gt', 'roc_blind', 
         'hist', 'hist_conn', 'hist_disconn', 'hist_error', 'edges', 
-        'log_norm_fit_pval', 'th_gauss', 'th_kmeans', 
-        'acc_gauss', 'acc_kmeans', 'ppv_gauss', 'ppv_kmeans',
-        'auc_gauss', 'auc_kmeans',
+        'log_norm_fit_pval', 'th_gauss', 'th_svm', 
+        'acc_gauss', 'acc_svm', 'ppv_gauss', 'ppv_svm',
+        'auc_gauss', 'auc_svm',
     ]
     data_fig = {key: {} for key in fig_data_keys}
     data_recon = data.copy()
@@ -903,7 +921,7 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
         data_fig['hist_conn'][key] = np.nan
         data_fig['hist_disconn'][key] = np.nan
 
-    # KMeans clustering causal values
+    # SVM classification causal values
     if fit_p0 is None:
         if 'connection' in data_recon:
             disconn_peak_id = data_fig['hist_disconn'][key].argmax()
@@ -912,22 +930,22 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
         else:
             fit_p0 = [0.5, bins[data_fig['hist'][key].argmax()], bins[data_fig['hist'][key].argmax()], .1, .1]
     try:
-        th_kmeans = kmeans_1d(data_recon[f'log-{key}'].to_numpy(), np.array([[fit_p0[1]],[fit_p0[2]]]))
-        data_fig['th_kmeans'][key] = th_kmeans
-        data_recon[f'recon-kmeans-{key}'] = (data_recon[f'log-{key}'] >= th_kmeans).astype(int)
+        th_svm = svm_1d(data_recon[f'log-{key}'].to_numpy(), data_recon['connection'].to_numpy())
+        data_fig['th_svm'][key] = th_svm
+        data_recon[f'recon-svm-{key}'] = (data_recon[f'log-{key}'] >= th_svm).astype(int)
         if 'connection' in data_recon:
-            error_mask = np.logical_xor(data_recon['connection'], data_recon[f'recon-kmeans-{key}'])
-            data_fig['acc_kmeans'][key] = 1-error_mask.sum()/len(error_mask)
-            data_fig['ppv_kmeans'][key] = (data_recon['connection']*data_recon[f'recon-kmeans-{key}']).sum()/data_recon[f'recon-kmeans-{key}'].sum()
+            error_mask = np.logical_xor(data_recon['connection'], data_recon[f'recon-svm-{key}'])
+            data_fig['acc_svm'][key] = 1-error_mask.sum()/len(error_mask)
+            data_fig['ppv_svm'][key] = (data_recon['connection']*data_recon[f'recon-svm-{key}']).sum()/data_recon[f'recon-svm-{key}'].sum()
         else:
-            data_fig['acc_kmeans'][key] = np.nan
-            data_fig['ppv_kmeans'][key] = np.nan
+            data_fig['acc_svm'][key] = np.nan
+            data_fig['ppv_svm'][key] = np.nan
     except:
-        print("Warning: KMeans clustering failed!")
-        data_recon[f'recon-kmeans-{key}'] = np.nan
-        data_fig['th_kmeans'][key] = np.nan
-        data_fig['acc_kmeans'][key] = np.nan
-        data_fig['ppv_kmeans'][key] = np.nan
+        print("Warning: no ground truth, SVM classification failed!")
+        data_recon[f'recon-svm-{key}'] = np.nan
+        data_fig['th_svm'][key] = np.nan
+        data_fig['acc_svm'][key] = np.nan
+        data_fig['ppv_svm'][key] = np.nan
 
     # Double Gaussian Anaylsis
     if algorithm == 'curve_fit':
@@ -976,13 +994,13 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
     else:
         data_fig['roc_gt'][key] = np.nan
         auc = np.nan
-    data_fig['auc_kmeans'][key] = auc
+    data_fig['auc_svm'][key] = auc
 
     # Reorder columns in data
     if 'connection' in data_recon:
-        new_columns = ['pre_id', 'post_id', 'connection', 'recon-kmeans-TE', 'recon-gauss-TE', 'log-TE', 'log-GC', 'log-MI', 'log-CC', 'log-dp']
+        new_columns = ['pre_id', 'post_id', 'connection', 'recon-svm-TE', 'recon-gauss-TE', 'log-TE', 'log-GC', 'log-MI', 'log-CC', 'log-dp']
     else:
-        new_columns = ['pre_id', 'post_id', 'recon-kmeans-TE', 'recon-gauss-TE', 'log-TE', 'log-GC', 'log-MI', 'log-CC', 'log-dp']
+        new_columns = ['pre_id', 'post_id', 'recon-svm-TE', 'recon-gauss-TE', 'log-TE', 'log-GC', 'log-MI', 'log-CC', 'log-dp']
     other_columns = [col for col in data_recon.columns if col not in new_columns]
     data_recon = data_recon[new_columns + other_columns]
         
