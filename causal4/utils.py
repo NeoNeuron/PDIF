@@ -1096,12 +1096,12 @@ def binarize(file_dir, N:int, threshold:float,
     if not file_dir.exists():
         raise FileNotFoundError(f"Voltage file '{file_dir.name}' not found!")
     if mode == 'hard':
-        out_file = file_dir.parent / (file_dir.stem.split('_')[0] + f'th={threshold:.2f}_hard_spike_train.dat')
+        out_file = file_dir.parent / (file_dir.stem.split('_')[0] + f'_th={threshold:.2f}_hard_spike_train.dat')
     elif mode == 'spike':
         if ref is None:
-            out_file = file_dir.parent / (file_dir.stem.split('_')[0] + f'th={threshold:.2f}_spike_train.dat')
+            out_file = file_dir.parent / (file_dir.stem.split('_')[0] + f'_th={threshold:.2f}_spike_train.dat')
         else:
-            out_file = file_dir.parent / (file_dir.stem.split('_')[0] + f'th={threshold:.2f}ref={ref:.2f}_spike_train.dat')
+            out_file = file_dir.parent / (file_dir.stem.split('_')[0] + f'_th={threshold:.2f}ref={ref:.2f}_spike_train.dat')
 
     # read dt value
     if file_dir.suffix == '.dat':
