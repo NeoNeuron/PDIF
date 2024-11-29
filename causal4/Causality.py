@@ -320,7 +320,7 @@ def run(verbose=False, shuffle=False, force_regen=False, **kwargs) -> str:
                    + f"T={kwargs['T']:.2e}-{kwargs['spk_fname']:s}.dat"
     if force_regen or not Path(output_file).exists():
         #* Trick: replace comma with space
-        cml_options_list = [item.replace(',', ' ') if ',' in item else item for item in cml_options.split(' ')]
+        cml_options_list = [item.replace(',', ' ') if ',' in item and len(item) < 7 else item for item in cml_options.split(' ')]
         result = sp.run(cml_options_list, capture_output=True, universal_newlines=True)
         for line in result.stdout.splitlines():
             if verbose:

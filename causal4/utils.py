@@ -666,7 +666,7 @@ def reconstruction_analysis(data: pd.DataFrame,
         if EI_mask == 'E':
             data_recon = data_recon[data_recon['pre_cell_type'].eq('E')]
         elif EI_mask == 'I':
-            data_recon = data_recon[data_recon['pre_cell_type'].eq('E')]
+            data_recon = data_recon[data_recon['pre_cell_type'].eq('I')]
         else:
             raise ValueError('EI_mask error!')
 

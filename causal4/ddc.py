@@ -4,7 +4,9 @@
 """
 # %%
 import numpy as np
+from numba import njit
 
+@njit
 def dCov(x, dt, cov_kws:dict={}):
     """ Calculate the dCov (distance covariance) between two sets of variables.
 
@@ -21,6 +23,7 @@ def dCov(x, dt, cov_kws:dict={}):
     dx = (x[:,2:] - x[:,:-2])/dt/2
     return np.cov(dx, x[:,1:-1], **cov_kws)[:N,N:]
     
+@njit
 def DDC(x, dt, cov_kws:dict={}):
     """ Calculate linear DDC estimatior for a given dataset.
 
@@ -37,6 +40,7 @@ def DDC(x, dt, cov_kws:dict={}):
     dcov = dCov(x, dt, cov_kws)
     return dcov @ np.linalg.inv(cov)
 
+@njit
 def DDC_long(fname:str, N:int, batch:int, cov_kws:dict={}):
     cov = np.zeros((N,N))
     dcov = np.zeros((N,N))
