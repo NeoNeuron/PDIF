@@ -9,6 +9,7 @@ from multiprocessing import Process, Manager, Queue
 from multiprocessing.shared_memory import SharedMemory
 from typing import Tuple
 from .Causality import CausalityEstimator
+from .io import save2bin, load_spike_data, fetch_voltage
 from joblib import Parallel, delayed
 from sklearn.cluster import KMeans
 from sklearn.mixture import GaussianMixture
@@ -21,23 +22,6 @@ def spk2bin(spike_train:np.ndarray, dt:float, tmax:float=None)->np.ndarray:
     spk_bin[(spike_train/dt).astype(int)] = 1
     return spk_bin
 
-def save2bin(fname, data, fmode='wb', verbose=False):
-    if data.size < 100_000_000:
-        with open(fname, fmode) as f:
-            data.tofile(f)
-    else:
-        print('save by trunks')
-        lines_per_load = int(100_000_000 / data.shape[1])
-        if fmode == 'wb':
-            with open(fname, fmode) as f:
-                pass
-        with open(fname, 'ab') as f:
-            i = 0
-            while i < data.shape[0]:
-                data[i:i+lines_per_load].tofile(f)
-                i += lines_per_load
-    if verbose:
-        print(f">> save to {str(fname):s}")
 
 def prepare_save_spikes(ts, spk0, *args, **kwargs):
     """convert a binary spiking raster to an array of spike 
@@ -426,35 +410,6 @@ def scan_s_process(s:float, pm_causal:dict,
 
 from scipy import signal
 from typing import Union
-
-def load_spike_data(spk_file_path:str, xrange:tuple=(0,1000), verbose=True, **kwargs):
-    """plot sample raster plot given network parameters
-
-    Args:
-        spk_file_path (str): relative path of spike files
-        xrange (tuple, optional): range of xaxis. Defaults to (0,1000).
-
-    Returns:
-        spike_data: np.ndarray, (num_spikes, 2)
-    """
-    data_len = 1000
-    spk_data = [np.fromfile(spk_file_path, dtype=float, count=2*data_len).reshape(-1,2)]
-    offset_counter = 2*data_len*8   # unit in Byte
-    while spk_data[-1][-1,0] < xrange[1]:
-        buff = np.fromfile(spk_file_path, dtype=float, count=2*data_len, offset=offset_counter).reshape(-1,2)
-        offset_counter += 2*data_len*8
-        if buff.size == 0:
-            print('reaching end of file')
-            break
-        else:
-            spk_data.append(buff)
-    spk_data = np.concatenate(spk_data, axis=0)
-
-    mask = (spk_data[:,0] > xrange[0]) * (spk_data[:,0] < xrange[1])
-    if verbose:
-        N = np.unique(spk_data[:,1]).shape[0]
-        print(f"mean firing rate is {spk_data.shape[0]/spk_data[-1,0]/N*1000.:.3f} Hz")
-    return spk_data[mask, :]
 
 def spk_power_spectrum(pm:dict, fs: float=1000, idx:Union[int, list]=None,
                        T_range:tuple=(0,1000)) -> np.ndarray:
@@ -1024,26 +979,6 @@ def optimal_delay_estimator(estimator:CausalityEstimator, delays:np.array):
     estimator.delay = original_delay
     return pd.concat(tmp_df)
 
-def fetch_voltage(file_dir, N, voltage_range:tuple=(0,1000)):
-    """load voltage data from file
-
-    Args:
-        path (str, PosixPath): directory of data file
-        N (int): number of neurons
-        voltage_range (tuple): time range of voltage data to fetch.
-            Defaults to (0,1000).
-
-    Returns:
-        voltage (np.ndarray): (num_times, num_neuron+1)
-    """
-
-    buff = np.fromfile(file_dir, dtype=float, count=2*(N+1)).reshape(2,-1)
-    dt = buff[1,0] - buff[0,0]
-    offset = int(np.ceil(voltage_range[0]/dt))*8*(N+1)
-    L = int(np.ceil((voltage_range[1]-voltage_range[0])/dt))
-    vol_data = np.fromfile(file_dir, dtype=float, count=L*(N+1), offset=offset).reshape(L,-1)
-    vol_data = vol_data[(vol_data[:,0]>=voltage_range[0])*(vol_data[:,0]<voltage_range[1])]
-    return vol_data
 
 from numba import njit
 
