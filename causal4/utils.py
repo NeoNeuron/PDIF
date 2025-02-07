@@ -3,6 +3,7 @@ import pandas as pd
 from matplotlib.axes import Axes
 from scipy.ndimage import gaussian_filter1d
 from scipy.optimize import curve_fit
+from scipy.signal import find_peaks
 from datetime import datetime
 from pathlib import Path
 from multiprocessing import Process, Manager, Queue
@@ -572,6 +573,16 @@ def match_features(data:pd.DataFrame, N:int, conn_file:str=None, weight_on:bool=
     data_match.dropna(inplace=True)
     return data_match
 
+
+def find_first2peaks(data):
+    peak_ids, _ = find_peaks(data, height=0)
+    if len(peak_ids) < 2:
+        return peak_ids
+    peak_vals = data[peak_ids]
+    peak_ids_ids = np.argsort(peak_vals)
+    return peak_ids[peak_ids_ids[-2:]]
+
+
 from sklearn.metrics import roc_auc_score, roc_curve
 def reconstruction_analysis(data: pd.DataFrame,
                             hist_range: tuple = None,
@@ -689,7 +700,11 @@ def reconstruction_analysis(data: pd.DataFrame,
                 conn_peak_id = data_fig['hist_conn'][key].argmax()
                 fit_p0 = [0.5, bins[disconn_peak_id], bins[conn_peak_id], .1, .1]
             else:
-                fit_p0 = [0.5, bins[data_fig['hist'][key].argmax()], bins[data_fig['hist'][key].argmax()], .1, .1]
+                peak_ids = find_first2peaks(data_fig['hist'][key])
+                if len(peak_ids) == 1:
+                    fit_p0 = [0.5, bins[peak_ids[0]], bins[peak_ids[0]], .1, .1]
+                else:
+                    fit_p0 = [0.5, bins[peak_ids[0]], bins[peak_ids[1]], .1, .1]
         try:
             th_svm = svm_1d(data_recon[f'log-{key}'].to_numpy(), data_recon['connection'].to_numpy())
             data_fig['th_svm'][key] = th_svm
@@ -883,7 +898,11 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
             conn_peak_id = data_fig['hist_conn'][key].argmax()
             fit_p0 = [0.5, bins[disconn_peak_id], bins[conn_peak_id], .1, .1]
         else:
-            fit_p0 = [0.5, bins[data_fig['hist'][key].argmax()], bins[data_fig['hist'][key].argmax()], .1, .1]
+            peak_ids = find_first2peaks(data_fig['hist'][key])
+            if len(peak_ids) == 1:
+                fit_p0 = [0.5, bins[peak_ids[0]], bins[peak_ids[0]], .1, .1]
+            else:
+                fit_p0 = [0.5, bins[peak_ids[0]], bins[peak_ids[1]], .1, .1]
     try:
         th_svm = svm_1d(data_recon[f'log-{key}'].to_numpy(), data_recon['connection'].to_numpy())
         data_fig['th_svm'][key] = th_svm
@@ -1008,7 +1027,9 @@ def apply_refractory(ref_L, spike_mask):
 
 def binarize(file_dir, N:int, threshold:float,
              ref:Union[float, None]=None, T:float=1e7,
-             mode='spike', force_regen:bool=False, **kwargs)->tuple:
+             mode:str='spike', sfx:str=None,
+             force_regen:bool=False, 
+             dry_run:bool=False, **kwargs)->tuple:
     """Binarized continuous time series.
 
     Args:
@@ -1020,6 +1041,7 @@ def binarize(file_dir, N:int, threshold:float,
         mode (str, optional): binarization mode.
             'spike' for pulse-output binarization, 'hard' for brutal binarization.
             ref is only available for 'spike' mode. Defaults to 'spike'.
+        sfx (str, optional): suffix for spike_train filename. Defaults to None.
         force_regen (bool, optional): force regenerate pulse-output data 
                 even if corresponding data files already exit. Defaults to False.
 
@@ -1031,12 +1053,22 @@ def binarize(file_dir, N:int, threshold:float,
     if not file_dir.exists():
         raise FileNotFoundError(f"Voltage file '{file_dir.name}' not found!")
     if mode == 'hard':
-        out_file = file_dir.parent / (file_dir.stem.split('_')[0] + f'_th={threshold:.2f}_hard_spike_train.dat')
+        fname = file_dir.stem.split('_')[0]
+        if sfx is not None:
+            fname += '_' + sfx
+        fname += f'_th={threshold:.2f}'
+        out_file = file_dir.parent / (fname + '_hard_spike_train.dat')
     elif mode == 'spike':
-        if ref is None:
-            out_file = file_dir.parent / (file_dir.stem.split('_')[0] + f'_th={threshold:.2f}_spike_train.dat')
-        else:
-            out_file = file_dir.parent / (file_dir.stem.split('_')[0] + f'_th={threshold:.2f}ref={ref:.2f}_spike_train.dat')
+        fname = file_dir.stem.split('_')[0]
+        if sfx is not None:
+            fname += '_' + sfx
+        fname += f'_th={threshold:.2f}'
+        if ref is not None:
+            fname += f'ref={ref:.2f}'
+        out_file = file_dir.parent / (fname + '_spike_train.dat')
+
+    if dry_run:
+        return out_file
 
     # read dt value
     if file_dir.suffix == '.dat':
