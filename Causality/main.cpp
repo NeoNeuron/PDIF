@@ -278,7 +278,7 @@ int main(int argc, char **argv)
 
 	// Format output filename using std::ostringstream with controlled precision
     ostringstream oss;
-    oss << path;
+    oss << path << "causality_data/";
     oss << "TGIC2.0-K=" << order[0] << "_" << order[1]
         << "bin=" << fixed << setprecision(2) << dt
         << "delay=" << fixed << setprecision(2) << delay

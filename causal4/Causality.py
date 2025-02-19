@@ -94,6 +94,8 @@ class CausalityEstimator(object):
     def __init__(self, path:Union[str, PosixPath], spk_fname:str, N:int,
                  order=(1,1), dt=0.5, delay=None, T=None, **kwargs) -> None:
         self.path = Path(path)    # folder path of spk_data file
+        self.causality_fpath = self.path / 'causality_data'
+        self.causality_fpath.mkdir(exist_ok=True, parents=True)
         self.spk_fname = spk_fname  # fname of spk_data file
         self.N=N
         self.T = T
@@ -182,7 +184,7 @@ class CausalityEstimator(object):
                         + f"T={self.T:.2e}-{self.spk_fname:s}.npy"
 
     def _check_exist(self, delay:float=None):
-        causality_full_fname = self.path / self.causality_fname(delay)
+        causality_full_fname = self.causality_fpath / self.causality_fname(delay)
         if causality_full_fname.exists():
             return causality_full_fname
         else:
@@ -211,7 +213,7 @@ class CausalityEstimator(object):
             DT = self.DT,
             dt = self.dt,
             delay = delay,
-            path = str(self.path) + '/',
+            path = str(self.path),
             spk_fname = self.spk_fname,
             n_thread = self.n_thread,
         )
@@ -225,7 +227,7 @@ class CausalityEstimator(object):
         else:
             return run(verbose=verbose, force_regen=regen, shuffle=self.shuffle, **pm)
 
-    def fetch_data(self, delay:float=None, new_run:bool=False):
+    def fetch_data(self, delay:float=None, new_run:bool=False, verbose=True):
         """ Fetches the causality data from a file.
 
         Args:
@@ -275,8 +277,9 @@ class CausalityEstimator(object):
             return df
         else:
             if new_run:
-                print("Initialize new run ...")
-                self._run_estimation(delay, verbose=True)
+                if verbose:
+                    print("Initialize new run ...")
+                self._run_estimation(delay, verbose=verbose)
                 return self.fetch_data(delay, new_run=False)
             else:
                 raise FileNotFoundError("Causality file does not exist.")
@@ -314,11 +317,13 @@ def run(verbose=False, shuffle=False, force_regen=False, **kwargs) -> str:
     cml_options += ' -v'
     if shuffle:
         cml_options += ' -s'
-    output_file = kwargs['path'] + '/'
-    output_file += f"TGIC2.0-K={kwargs['order'][0]:d}_{kwargs['order'][1]:d}" \
-                   + f"bin={kwargs['dt']:.2f}delay={kwargs['delay']:.2f}" \
-                   + f"T={kwargs['T']:.2e}-{kwargs['spk_fname']:s}.dat"
-    if force_regen or not Path(output_file).exists():
+    output_file = Path(kwargs['path']) / 'causality_data'
+    output_file = output_file / (
+        f"TGIC2.0-K={kwargs['order'][0]:d}_{kwargs['order'][1]:d}" \
+        + f"bin={kwargs['dt']:.2f}delay={kwargs['delay']:.2f}" \
+        + f"T={kwargs['T']:.2e}-{kwargs['spk_fname']:s}.dat"
+    )
+    if force_regen or not output_file.exists():
         #* Trick: replace comma with space
         cml_options_list = [item.replace(',', ' ') if ',' in item and len(item) < 7 else item for item in cml_options.split(' ')]
         result = sp.run(cml_options_list, capture_output=True, universal_newlines=True)
@@ -331,6 +336,6 @@ def run(verbose=False, shuffle=False, force_regen=False, **kwargs) -> str:
             print(result.stderr)
     else:
         if verbose:
-            print(f'File {output_file:s} exists.')
+            print(f'File {str(output_file):s} exists.')
     return output_file
 # %%
