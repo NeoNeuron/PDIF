@@ -220,10 +220,11 @@ def svm_1d(X:np.ndarray, y:np.ndarray):
     Returns:
         threshold (float): classification boundary of 1d data X.
     """
-    clf = SVC(kernel='linear', max_iter=-1, tol=1.0).fit(X.reshape(-1,1), y)
+    clf = SVC(kernel='linear', max_iter=-1, tol=1.0, C=1000).fit(X.reshape(-1,1), y)
+    # decision_boundary = -clf.intercept_[0] / clf.coef_[0][0]
     return clf.support_vectors_.mean()
 
-def kmeans_1d(X:np.ndarray, init='kmeans++', return_label:bool=False):
+def kmeans_1d(X:np.ndarray, init='k-means++', return_label:bool=False):
     """Perform kmeans clustering on 1d data.
 
     Args:
@@ -237,10 +238,12 @@ def kmeans_1d(X:np.ndarray, init='kmeans++', return_label:bool=False):
     kmeans = KMeans(n_clusters=2, max_iter=1000, init=init).fit(X.reshape(-1,1))
     km_center_order = np.argsort(kmeans.cluster_centers_.flatten())
     # threshold = 0.5*(X[kmeans.labels_==km_center_order[0]].max() + X[kmeans.labels_==km_center_order[1]].min())
-    pop1, pop2 = X[kmeans.labels_==km_center_order[0]], X[kmeans.labels_==km_center_order[1]]
-    mean1, mean2 = pop1.mean(), pop2.mean()
-    std1, std2 = pop1.std(), pop2.std()
-    threshold = mean1 + (std1)/(std1+std2)*(mean2-mean1)
+    # pop1, pop2 = X[kmeans.labels_==km_center_order[0]], X[kmeans.labels_==km_center_order[1]]
+    # mean1, mean2 = pop1.mean(), pop2.mean()
+    # std1, std2 = pop1.std(), pop2.std()
+    # threshold = mean1 + (std1)/(std1+std2)*(mean2-mean1)
+    svc = SVC(kernel='linear', max_iter=-1, tol=1.0, C=1000).fit(X.reshape(-1,1), kmeans.labels_)
+    threshold = svc.support_vectors_.mean()
     if return_label:
         return threshold, kmeans.labels_
     else:
@@ -500,9 +503,10 @@ def match_features(data:pd.DataFrame, N:int, conn_file:str=None, weight_on:bool=
         'log-dp': 'Delta_p',
     }
     for key, val in new_columns_map.items():
-        data_match[key] = np.log10(np.abs(data_match[val]))
-        if key in ('log-TE', 'log-MI'):
-            data_match[key] += np.log10(2)
+        if val in data_match:
+            data_match[key] = np.log10(np.abs(data_match[val]))
+            if key in ('log-TE', 'log-MI'):
+                data_match[key] += np.log10(2)
 
     N = N + Ni
 
@@ -980,6 +984,214 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
         
     return data_recon, pd.DataFrame(data_fig)
 
+
+def _reconstruction_analysis(
+    data: pd.DataFrame, x:str, gt:str='conection', hist_range: tuple = None, nbins: int = 100,
+    fit_p0: list = None, EI_mask: str = None, hist_type: str = 'log', # not implemented yet
+    weight_hist_type: str = 'linear',
+    algorithm:str='curve_fit') -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    Perform reconstruction analysis on the given data.
+
+    Args:
+        data (pd.DataFrame): The input data for analysis.
+        hist_range (tuple, optional): The range of histogram value. Defaults to None.
+        nbins (int, optional): The number of bins for histogram. Defaults to 100.
+        fit_p0 (list, optional): The initial parameters for bimodal Gaussian fitting.
+                                 Defaults to None.
+        EI_mask (str, optional): The mask for filtering data based on cell E/I type.
+                                 Defaults to None.
+        hist_type (str, optional): The type of histogram for causality values and dp values.
+                                   Defaults to 'log'. [TODO] not implemented yet.
+        weight_hist_type (str, optional): The type of histogram for connection strength.
+                                          Defaults to 'linear'.
+        algorithm (str, optional): The algorithm for fitting GMM. Options: 'curve_fit', 'EM'.
+                                   Defaults to 'fit'.
+
+    Returns:
+        Tuple[pd.DataFrame, pd.DataFrame]:
+            A tuple containing the reconstructed data and the analysis results.
+            Note: if ground truth is not available, then the reconstruction performance won't be evaluated.
+
+    Raises:
+        ValueError: If the EI_mask is invalid.
+
+    """
+    # fig_data_keys = ['roc_gt', 'roc_blind', 
+    #     'hist', 'hist_conn', 'hist_disconn', 'hist_error', 'edges', 
+    #     'log_norm_fit_pval', 'th_gauss', 'th_svm', 
+    #     'acc_gauss', 'acc_svm', 'ppv_gauss', 'ppv_svm',
+    #     'auc_gauss', 'auc_svm',
+    # ]
+    data_fig = {}
+    data_recon = data.copy()
+    
+    # if EI_mask is not None:
+    #     if EI_mask == 'E':
+    #         data_recon = data_recon[data_recon['pre_cell_type'].eq('E')]
+    #     elif EI_mask == 'I':
+    #         data_recon = data_recon[data_recon['pre_cell_type'].eq('E')]
+    #     else:
+    #         raise ValueError('EI_mask error!')
+
+    # merge connection strength if exist
+    # if 'weight' in data_recon:
+    #     if weight_hist_type == 'log':
+    #         counts, bins = np.histogram(
+    #             np.log10(data_recon[data_recon[gt].eq(1)]['weight']), bins=40)
+    #     elif weight_hist_type == 'linear':
+    #         counts, bins = np.histogram(
+    #             data_recon[data_recon[gt].eq(1)]['weight'], bins=40)
+    #     else:
+    #         raise ValueError('weight_hist_type error!')
+    #     for key in data_fig.keys():
+    #         if key == 'hist':
+    #             data_fig[key]['conn']  = counts.copy()
+    #         elif key == 'edges':
+    #             data_fig[key]['conn'] = bins[:-1].copy()
+    #         else:
+    #             data_fig[key]['conn'] = np.nan
+
+    if gt is not None and gt in data_recon:
+        ratio = data_recon[gt].mean()
+
+    if hist_type == 'log':
+        value_key = f'log-{x}'
+    else:
+        value_key = x
+    if hist_range is None:
+        # determine histogram value range
+        if hist_type == 'log':
+            hist_range = (np.floor(data_recon[value_key].min()),
+                          np.ceil(data_recon[value_key].max()))
+        else:
+            hist_range = (data_recon[value_key].min(),
+                          data_recon[value_key].max())
+
+    if gt is not None and gt in data_recon:
+        counts_total = np.zeros(nbins)
+        for i, hist_key in enumerate(('hist_disconn', 'hist_conn')):
+            buffer = data_recon[data_recon[gt].eq(i)][value_key]
+            if len(buffer)>0:
+                counts, bins = np.histogram(buffer, bins=nbins, range=hist_range, density=True)
+            else:
+                counts, bins = np.histogram(buffer, bins=nbins, range=hist_range)
+                counts = counts.astype(float)
+            counts *= np.abs(1-i-ratio)
+            counts_total += counts.copy()
+            data_fig[hist_key] = counts.copy()
+        data_fig['edges'] = bins[:-1].copy()
+        data_fig['hist'] = counts_total.copy()
+    else:
+        counts_total, bins = np.histogram(data_recon[value_key], bins=nbins, range=hist_range, density=True)
+        data_fig['edges'] = bins[:-1].copy()
+        data_fig['hist'] = counts_total.copy()
+        data_fig['hist_conn'] = np.nan
+        data_fig['hist_disconn'] = np.nan
+
+    # SVM classification causal values
+    if fit_p0 is None:
+        if gt is not None and gt in data_recon:
+            disconn_peak_id = data_fig['hist_disconn'].argmax()
+            conn_peak_id = data_fig['hist_conn'].argmax()
+            fit_p0 = [0.5, bins[disconn_peak_id], bins[conn_peak_id], .1, .1]
+        else:
+            peak_ids = find_first2peaks(data_fig['hist'])
+            if len(peak_ids) == 1:
+                fit_p0 = [0.5, bins[peak_ids[0]], bins[peak_ids[0]], .1, .1]
+            else:
+                fit_p0 = [0.5, bins[peak_ids[0]], bins[peak_ids[1]], .1, .1]
+    try:
+        th_svm = svm_1d(data_recon[value_key].to_numpy(), data_recon[gt].to_numpy())
+        data_fig['th_svm'] = th_svm
+        data_recon[f'recon-svm-{x}'] = (data_recon[value_key] >= th_svm).astype(int)
+        if gt is not None and gt in data_recon:
+            error_mask = np.logical_xor(data_recon[gt], data_recon[f'recon-svm-{x}'])
+            data_fig['acc_svm'] = 1-error_mask.sum()/len(error_mask)
+            data_fig['ppv_svm'] = (data_recon[gt]*data_recon[f'recon-svm-{x}']).sum()/data_recon[f'recon-svm-{x}'].sum()
+        else:
+            data_fig['acc_svm'] = np.nan
+            data_fig['ppv_svm'] = np.nan
+    except:
+        print("Warning: no ground truth, SVM classification failed!")
+        data_recon[f'recon-svm-{x}'] = np.nan
+        data_fig['th_svm'] = np.nan
+        data_fig['acc_svm'] = np.nan
+        data_fig['ppv_svm'] = np.nan
+
+    # Double Gaussian Anaylsis
+    if algorithm == 'curve_fit':
+        popt, th_gauss, fpr, tpr = Double_Gaussian_Analysis(counts_total, bins, p0=fit_p0)
+    elif algorithm == 'EM':
+        # print(fit_p0)
+        popt, th_gauss, fpr, tpr = EM(data_recon[value_key].to_numpy(), p0=None)
+    if popt is not None:
+        data_fig['th_gauss'] = th_gauss
+        data_fig['log_norm_fit_pval'] = popt
+        data_fig['roc_blind'] = np.vstack((fpr, tpr))
+        # plot double Gaussian based ROC
+        auc = -np.sum(np.diff(fpr)*(tpr[1:]+tpr[:-1])/2)
+        data_fig['auc_gauss'] = auc
+
+        # calculate reconstruction accuracy
+        data_recon[f'recon-gauss-{x}'] = (data_recon[value_key] >= th_gauss).astype(int)
+        if gt is not None and gt in data_recon:
+            error_mask = np.logical_xor(data_recon[gt], data_recon[f'recon-gauss-{x}'])
+            data_fig['acc_gauss'] = 1-error_mask.sum()/len(error_mask)
+            data_fig['ppv_gauss'] = (data_recon[gt]*data_recon[f'recon-gauss-{x}']).sum()/data_recon[f'recon-gauss-{x}'].sum()
+            counts_error, _ = np.histogram(data_recon[value_key][error_mask], bins=nbins, range=hist_range, density=True)
+            data_fig['hist_error'] = counts_error.copy()
+        else:
+            data_fig['acc_gauss'] = np.nan
+            data_fig['ppv_gauss'] = np.nan
+            data_fig['hist_error'] = np.nan
+    else:
+        print("Warning: Double Gaussian Anaylsis failed!")
+        data_recon[f'recon-gauss-{x}'] = np.nan
+        data_fig['th_gauss'] = np.nan
+        data_fig['log_norm_fit_pval'] = np.nan
+        data_fig['roc_blind'] = np.nan
+        data_fig['auc_gauss'] = np.nan
+        data_fig['acc_gauss'] = np.nan
+        data_fig['ppv_gauss'] = np.nan
+        data_fig['hist_error'] = np.nan
+
+    # K-means unsupervised clustering
+    # try:
+    th_kmeans = kmeans_1d(data_recon[value_key].to_numpy(), init='k-means++')
+    data_fig['th_kmeans'] = th_kmeans
+    data_recon[f'recon-kmeans-{x}'] = (data_recon[value_key] >= th_kmeans).astype(int)
+    if gt is not None and gt in data_recon:
+        error_mask = np.logical_xor(data_recon[gt], data_recon[f'recon-kmeans-{x}'])
+        data_fig['acc_kmeans'] = 1-error_mask.sum()/len(error_mask)
+        data_fig['ppv_kmeans'] = (data_recon[gt]*data_recon[f'recon-kmeans-{x}']).sum()/data_recon[f'recon-kmeans-{x}'].sum()
+    else:
+        data_fig['acc_kmeans'] = np.nan
+        data_fig['ppv_kmeans'] = np.nan
+    # except:
+    #     print("Warning: kmeans classification failed!")
+    #     data_recon[f'recon-kmeans-{x}'] = np.nan
+    #     data_fig['th_kmeans'] = np.nan
+    #     data_fig['acc_kmeans'] = np.nan
+    #     data_fig['ppv_kmeans'] = np.nan
+
+    if gt is not None and gt in data_recon:
+        fpr, tpr, _ = roc_curve(data_recon[gt], data_recon[value_key])
+        data_fig['roc_gt'] = np.vstack((fpr, tpr))
+        try:
+            auc = roc_auc_score(data_recon[gt], data_recon[value_key])
+        except ValueError:
+            print("Warning: only one class, AUC calculation error!")
+            auc = np.nan
+    else:
+        data_fig['roc_gt'] = np.nan
+        auc = np.nan
+    data_fig['auc_svm'] = auc
+
+    return data_recon, pd.Series(data_fig)
+
+
+
 def optimal_delay_estimator(estimator:CausalityEstimator, delays:np.array):
     original_delay = estimator.delay
     estimator.get_optimal_delay(delays, mode=1)
@@ -1129,7 +1341,8 @@ def binarize(file_dir, N:int, threshold:float,
 
 
 import matplotlib.pyplot as plt
-def ACF(data, nlags:int=100, plot:bool=False):
+import seaborn as sns
+def ACF(data, nlags:int=100, method:str='fft', plot:bool=False):
     """Calculate the autocorrelation function of the given data.
 
     Args:
@@ -1140,15 +1353,22 @@ def ACF(data, nlags:int=100, plot:bool=False):
     Returns:
         np.ndarray: The autocorrelation function of the input data.
     """
-    acf = np.correlate(data, data, mode='full')
-    acf = acf[acf.size//2:]
+    data = data - np.mean(data)
+    if method == 'fft':
+        n = len(data)
+        f = np.fft.fft(data, n=2*n)
+        acf = np.fft.ifft(f * np.conjugate(f))[:n].real
+    else:
+        acf = np.correlate(data, data, mode='full')
+        acf = acf[acf.size//2:]
     acf /= acf[0]
     if plot:
-        plt.plot(acf[:nlags])
-        plt.xlabel('Lag')
-        plt.ylabel('ACF')
-        plt.title('Autocorrelation Function')
-        plt.show()
+        fig, ax = plt.subplots(figsize=(6,4))
+        ax.plot(np.abs(acf[:nlags]))
+        ax.set_xlabel('Lag', fontsize=20)
+        ax.set_ylabel('ACF', fontsize=20)
+        ax.set_title('Autocorrelation Function', fontsize=20)
+        sns.despine()
     return acf[:nlags]
 
 from scipy.linalg import hankel

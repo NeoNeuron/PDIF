@@ -9,6 +9,7 @@ from . import c_program
 from tqdm import tqdm
 from typing import Union
 from pathlib import PosixPath, Path
+import shutil
 
 class CausalityFileName(str):
     """
@@ -188,12 +189,17 @@ class CausalityEstimator(object):
         if causality_full_fname.exists():
             return causality_full_fname
         else:
+            old_causality_full_name = self.path / self.causality_fname(delay)
             if causality_full_fname.with_suffix('.dat').exists():
                 return causality_full_fname.with_suffix('.dat')
+            elif old_causality_full_name.exists():
+                # compatibity for old version
+                shutil.move(old_causality_full_name, causality_full_fname)
+                return causality_full_fname
             else:
                 return False
 
-    def _run_estimation(self, delay:float=None, regen:bool=False, verbose:bool=False):
+    def _run_estimation(self, delay:float=None, regen:bool=False, verbose:bool=False, **kwargs):
         """ Run the estimation process.
 
         Args:
@@ -225,7 +231,7 @@ class CausalityEstimator(object):
             self.T = CausalityFileName(output_fname).T
             return output_fname
         else:
-            return run(verbose=verbose, force_regen=regen, shuffle=self.shuffle, **pm)
+            return run(verbose=verbose, force_regen=regen, shuffle=self.shuffle, **pm, **kwargs)
 
     def fetch_data(self, delay:float=None, new_run:bool=False, verbose=True):
         """ Fetches the causality data from a file.
@@ -337,5 +343,8 @@ def run(verbose=False, shuffle=False, force_regen=False, **kwargs) -> str:
     else:
         if verbose:
             print(f'File {str(output_file):s} exists.')
-    return output_file
+    if 'return_log' in kwargs and kwargs['return_log']:
+        return output_file, result.stdout
+    else:
+        return output_file
 # %%

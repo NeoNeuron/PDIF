@@ -16,7 +16,12 @@ from pathlib import Path
 #     counts, bins = np.histogram(spike_data[0], bins=np.arange(0, T+binsize, binsize))
 #     return uniform_filter1d(counts, size=3).max()
 
-# %%
+def random_downsample(ifname, ofname, path, ra):
+    spk_data = np.fromfile(path/ifname, dtype=float).reshape(-1,2)
+    idx = np.random.rand(spk_data.shape[0]) < ra
+    spk_data = spk_data[idx]
+    save2bin(path/ofname, spk_data)
+
 def downsample(fname:str, ofname:str, path:str, ra:float, force_regen=False):
     """downsample spike train data
 

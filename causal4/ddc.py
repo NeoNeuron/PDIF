@@ -5,9 +5,11 @@
 # %%
 import numpy as np
 from numba import njit
+from pathlib import PosixPath
+from typing import Union
 
 @njit
-def dCov(x, dt, cov_kws:dict={}):
+def dCov(x, dt):
     """ Calculate the dCov (distance covariance) between two sets of variables.
 
     Args:
@@ -21,10 +23,10 @@ def dCov(x, dt, cov_kws:dict={}):
     """
     N = x.shape[0]
     dx = (x[:,2:] - x[:,:-2])/dt/2
-    return np.cov(dx, x[:,1:-1], **cov_kws)[:N,N:]
+    return np.cov(dx, x[:,1:-1])[:N,N:]
     
 @njit
-def DDC(x, dt, cov_kws:dict={}):
+def DDC(x, dt):
     """ Calculate linear DDC estimatior for a given dataset.
 
     Args:
@@ -36,21 +38,31 @@ def DDC(x, dt, cov_kws:dict={}):
         array-like: The DDC matrix.
 
     """
-    cov = np.cov(x, **cov_kws)
-    dcov = dCov(x, dt, cov_kws)
+    cov = np.cov(x)
+    dcov = dCov(x, dt)
     return dcov @ np.linalg.inv(cov)
 
 @njit
-def DDC_long(fname:str, N:int, batch:int, cov_kws:dict={}):
+def DDC_long(fname:Union[str, PosixPath], N:int, batch:int, cov_kws:dict={}):
     cov = np.zeros((N,N))
     dcov = np.zeros((N,N))
     offset = 0
-    for _ in range(10):
-        dat = np.fromfile(fname, dtype=float, count=(N+1)*batch, offset=offset).reshape(-1,N+1)
-        offset += 8*batch*(N+1)
-        dt = dat[1,0]-dat[0,0]
-        cov += np.cov(dat[:,1:].T,**cov_kws)
-        dcov += dCov(dat[:,1:].T, dt, **cov_kws)
+    if fname.endswith('.npy'): 
+        raise ValueError('Please not use npy file for DDC_long')
+        dat = np.load(fname, mmap_mode='r')
+        for _ in range(10):
+            dat = np.fromfile(fname, dtype=float, count=(N+1)*batch, offset=offset).reshape(-1,N+1)
+            offset += 8*batch*(N+1)
+            dt = dat[1,0]-dat[0,0]
+            cov += np.cov(dat[:,1:].T,**cov_kws)
+            dcov += dCov(dat[:,1:].T, dt, **cov_kws)
+    else:
+        for _ in range(10):
+            dat = np.fromfile(fname, dtype=float, count=(N+1)*batch, offset=offset).reshape(-1,N+1)
+            offset += 8*batch*(N+1)
+            dt = dat[1,0]-dat[0,0]
+            cov += np.cov(dat[:,1:].T,**cov_kws)
+            dcov += dCov(dat[:,1:].T, dt, **cov_kws)
     cov /= 10
     dcov /= 10
     return dcov @ np.linalg.inv(cov)
