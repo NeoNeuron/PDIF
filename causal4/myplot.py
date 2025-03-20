@@ -221,7 +221,8 @@ def plot_conn_histogram(ax_conn, data, **kwargs):
 def ReconstructionFigureTE(
     data, sc_hist=False,
     causal_hist_with_gt=True, ax=None):
-    RED, GREEN = '#D24735', '#7EB864'
+    RED, GREEN = '#F49227', '#194955'
+    # RED, GREEN = '#FAD2E8', '#018081'
     if ax is None:
         fig, ax = plt.subplots(1,1, figsize=(8,7))
 
@@ -267,9 +268,11 @@ def ReconstructionFigureTE(
 
     if causal_hist_with_gt:
         # SVM classification causal values
-        for hist_key, color in zip(('hist_conn', 'hist_disconn'), (GREEN, RED)):
+        for hist_key, color in zip(('hist_conn', 'hist_disconn'), (RED, GREEN)):
             counts = data[hist_key]
-            ax_hist.plot(edges, counts, color=color)
+            mask = counts > 0
+            ax_hist.plot(edges[mask], counts[mask], color=color, lw=5)
+            ax_hist.fill_between(edges[mask], 0, counts[mask], color=color, alpha=0.5)
     else:
         # Double Gaussian Anaylsis
         ax_hist.plot(edges, data['hist'], color='k', lw=1)

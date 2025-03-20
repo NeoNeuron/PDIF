@@ -242,7 +242,7 @@ def kmeans_1d(X:np.ndarray, init='k-means++', return_label:bool=False):
     # mean1, mean2 = pop1.mean(), pop2.mean()
     # std1, std2 = pop1.std(), pop2.std()
     # threshold = mean1 + (std1)/(std1+std2)*(mean2-mean1)
-    svc = SVC(kernel='linear', max_iter=-1, tol=1.0, C=1000).fit(X.reshape(-1,1), kmeans.labels_)
+    svc = SVC(kernel='linear', max_iter=-1, tol=1.0).fit(X.reshape(-1,1), kmeans.labels_)
     threshold = svc.support_vectors_.mean()
     if return_label:
         return threshold, kmeans.labels_
@@ -562,8 +562,7 @@ def match_features(data:pd.DataFrame, N:int, conn_file:str=None, weight_on:bool=
         # Merge conn_pairs with data
         data_match = data_match.merge(conn_pairs, how='left', on=['pre_id', 'post_id'])
         # Fill missing rows in 'connection' column with 0
-        data_match['connection'].fillna(0, inplace=True)
-        data_match['connection'] = data_match['connection'].astype(int)
+        data_match['connection'] = data_match['connection'].fillna(0).astype(int)
 
         # merge connection strength if exist
         if conn_weight is not None:
@@ -1157,23 +1156,23 @@ def _reconstruction_analysis(
         data_fig['hist_error'] = np.nan
 
     # K-means unsupervised clustering
-    # try:
-    th_kmeans = kmeans_1d(data_recon[value_key].to_numpy(), init='k-means++')
-    data_fig['th_kmeans'] = th_kmeans
-    data_recon[f'recon-kmeans-{x}'] = (data_recon[value_key] >= th_kmeans).astype(int)
-    if gt is not None and gt in data_recon:
-        error_mask = np.logical_xor(data_recon[gt], data_recon[f'recon-kmeans-{x}'])
-        data_fig['acc_kmeans'] = 1-error_mask.sum()/len(error_mask)
-        data_fig['ppv_kmeans'] = (data_recon[gt]*data_recon[f'recon-kmeans-{x}']).sum()/data_recon[f'recon-kmeans-{x}'].sum()
-    else:
+    try:
+        th_kmeans = kmeans_1d(data_recon[value_key].to_numpy(), init='k-means++')
+        data_fig['th_kmeans'] = th_kmeans
+        data_recon[f'recon-kmeans-{x}'] = (data_recon[value_key] >= th_kmeans).astype(int)
+        if gt is not None and gt in data_recon:
+            error_mask = np.logical_xor(data_recon[gt], data_recon[f'recon-kmeans-{x}'])
+            data_fig['acc_kmeans'] = 1-error_mask.sum()/len(error_mask)
+            data_fig['ppv_kmeans'] = (data_recon[gt]*data_recon[f'recon-kmeans-{x}']).sum()/data_recon[f'recon-kmeans-{x}'].sum()
+        else:
+            data_fig['acc_kmeans'] = np.nan
+            data_fig['ppv_kmeans'] = np.nan
+    except:
+        print("Warning: kmeans classification failed!")
+        data_recon[f'recon-kmeans-{x}'] = np.nan
+        data_fig['th_kmeans'] = np.nan
         data_fig['acc_kmeans'] = np.nan
         data_fig['ppv_kmeans'] = np.nan
-    # except:
-    #     print("Warning: kmeans classification failed!")
-    #     data_recon[f'recon-kmeans-{x}'] = np.nan
-    #     data_fig['th_kmeans'] = np.nan
-    #     data_fig['acc_kmeans'] = np.nan
-    #     data_fig['ppv_kmeans'] = np.nan
 
     if gt is not None and gt in data_recon:
         fpr, tpr, _ = roc_curve(data_recon[gt], data_recon[value_key])

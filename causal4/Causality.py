@@ -189,15 +189,20 @@ class CausalityEstimator(object):
         if causality_full_fname.exists():
             return causality_full_fname
         else:
-            old_causality_full_name = self.path / self.causality_fname(delay)
+            # compatibity for old version
             if causality_full_fname.with_suffix('.dat').exists():
                 return causality_full_fname.with_suffix('.dat')
-            elif old_causality_full_name.exists():
-                # compatibity for old version
-                shutil.move(old_causality_full_name, causality_full_fname)
-                return causality_full_fname
             else:
-                return False
+                old_causality_full_name = self.path / self.causality_fname(delay)
+                if old_causality_full_name.exists():
+                    shutil.move(old_causality_full_name, causality_full_fname)
+                    return causality_full_fname
+                elif old_causality_full_name.with_suffix('.dat').exists():
+                    shutil.move(old_causality_full_name.with_suffix('.dat'),
+                                causality_full_fname.with_suffix('.dat'))
+                    return causality_full_fname.with_suffix('.dat')
+                else:
+                    return False
 
     def _run_estimation(self, delay:float=None, regen:bool=False, verbose:bool=False, **kwargs):
         """ Run the estimation process.
@@ -272,6 +277,9 @@ class CausalityEstimator(object):
                     print(f"this is an out-of-dated datafile, containing accuracy and threshold, won't be loaded.")
                 else:
                     data = data.reshape((-1, self.order[1]+12))
+                # update the file format
+                np.save(fname.with_suffix('.npy'), data)
+                fname.unlink()
             else:
                 raise ValueError("Unsupported file type.")
             

@@ -143,24 +143,29 @@ def load_spike_data(spk_file_path:str, xrange:tuple=(0,1000), verbose=True, **kw
     Returns:
         spike_data: np.ndarray, (num_spikes, 2)
     """
-    data_len = 1000
-    spk_data = [np.fromfile(spk_file_path, dtype=float, count=2*data_len).reshape(-1,2)]
-    offset_counter = 2*data_len*8   # unit in Byte
-    while spk_data[-1][-1,0] < xrange[1]:
-        buff = np.fromfile(spk_file_path, dtype=float, count=2*data_len, offset=offset_counter).reshape(-1,2)
-        offset_counter += 2*data_len*8
-        if buff.size == 0:
-            print('reaching end of file')
-            break
-        else:
-            spk_data.append(buff)
-    spk_data = np.concatenate(spk_data, axis=0)
+    if xrange is None:
+        spk_data = np.fromfile(spk_file_path, dtype=float).reshape(-1,2)
+    else:
+        data_len = 1000
+        spk_data = [np.fromfile(spk_file_path, dtype=float, count=2*data_len).reshape(-1,2)]
+        offset_counter = 2*data_len*8   # unit in Byte
+        while spk_data[-1][-1,0] < xrange[1]:
+            buff = np.fromfile(spk_file_path, dtype=float, count=2*data_len, offset=offset_counter).reshape(-1,2)
+            offset_counter += 2*data_len*8
+            if buff.size == 0:
+                print('reaching end of file')
+                break
+            else:
+                spk_data.append(buff)
+        spk_data = np.concatenate(spk_data, axis=0)
 
-    mask = (spk_data[:,0] > xrange[0]) * (spk_data[:,0] < xrange[1])
+        mask = (spk_data[:,0] > xrange[0]) * (spk_data[:,0] < xrange[1])
+        spk_data = spk_data[mask]
+
     if verbose:
         N = np.unique(spk_data[:,1]).shape[0]
-        print(f"mean firing rate is {spk_data.shape[0]/spk_data[-1,0]/N*1000.:.3f} Hz")
-    return spk_data[mask, :]
+        print(f"mean firing rate is {spk_data.shape[0]/(spk_data[-1,0]-spk_data[0,0])/N*1000.:.3f} Hz")
+    return spk_data
 
 
 def fetch_voltage(file_dir, N, voltage_range:tuple=(0,1000)):
@@ -178,8 +183,11 @@ def fetch_voltage(file_dir, N, voltage_range:tuple=(0,1000)):
 
     buff = np.fromfile(file_dir, dtype=float, count=2*(N+1)).reshape(2,-1)
     dt = buff[1,0] - buff[0,0]
-    offset = int(np.ceil(voltage_range[0]/dt))*8*(N+1)
-    L = int(np.ceil((voltage_range[1]-voltage_range[0])/dt))
-    vol_data = np.fromfile(file_dir, dtype=float, count=L*(N+1), offset=offset).reshape(L,-1)
-    vol_data = vol_data[(vol_data[:,0]>=voltage_range[0])*(vol_data[:,0]<voltage_range[1])]
+    if voltage_range is None:
+        vol_data = np.fromfile(file_dir, dtype=float).reshape(-1,N+1)
+    else:
+        offset = int(np.ceil(voltage_range[0]/dt))*8*(N+1)
+        L = int(np.ceil((voltage_range[1]-voltage_range[0])/dt))
+        vol_data = np.fromfile(file_dir, dtype=float, count=L*(N+1), offset=offset).reshape(L,-1)
+        vol_data = vol_data[(vol_data[:,0]>=voltage_range[0])*(vol_data[:,0]<voltage_range[1])]
     return vol_data
