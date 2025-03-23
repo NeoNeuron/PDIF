@@ -986,7 +986,7 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
 
 def _reconstruction_analysis(
     data: pd.DataFrame, x:str, gt:str='conection', hist_range: tuple = None, nbins: int = 100,
-    fit_p0: list = None, EI_mask: str = None, hist_type: str = 'log', # not implemented yet
+    fit_p0: list = None, EI_mask: str = None, hist_type: str = 'linear', # not implemented yet
     weight_hist_type: str = 'linear',
     algorithm:str='curve_fit') -> Tuple[pd.DataFrame, pd.DataFrame]:
     """
@@ -1093,13 +1093,13 @@ def _reconstruction_analysis(
         if gt is not None and gt in data_recon:
             disconn_peak_id = data_fig['hist_disconn'].argmax()
             conn_peak_id = data_fig['hist_conn'].argmax()
-            fit_p0 = [0.5, bins[disconn_peak_id], bins[conn_peak_id], .1, .1]
+            fit_p0 = [0.5, bins[disconn_peak_id], bins[conn_peak_id], 1e-4, 1e-4]
         else:
             peak_ids = find_first2peaks(data_fig['hist'])
             if len(peak_ids) == 1:
-                fit_p0 = [0.5, bins[peak_ids[0]], bins[peak_ids[0]], .1, .1]
+                fit_p0 = [0.5, bins[peak_ids[0]], bins[peak_ids[0]], 1e-4, 1e-4]
             else:
-                fit_p0 = [0.5, bins[peak_ids[0]], bins[peak_ids[1]], .1, .1]
+                fit_p0 = [0.5, bins[peak_ids[0]], bins[peak_ids[1]], 1e-4, 1e-4]
     try:
         th_svm = svm_1d(data_recon[value_key].to_numpy(), data_recon[gt].to_numpy())
         data_fig['th_svm'] = th_svm
