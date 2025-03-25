@@ -283,8 +283,8 @@ def ReconstructionFigureTE(
         if not hasattr(popt, '__len__'):
             popt = None
         if popt is not None:
-            ax_hist.plot(edges, Gaussian(edges, popt[1], popt[3])*(1-popt[0]), lw=2, color=RED)
-            ax_hist.plot(edges, Gaussian(edges, popt[2], popt[4]) * (popt[0]), lw=2, color=GREEN)
+            ax_hist.plot(edges, Gaussian(edges, popt[1], popt[3])*(1-popt[0]), lw=2, color=GREEN)
+            ax_hist.plot(edges, Gaussian(edges, popt[2], popt[4]) * (popt[0]), lw=2, color=RED)
 
     # print acc, ppv
     acc_mean = data[acc_key]
@@ -293,7 +293,7 @@ def ReconstructionFigureTE(
     texts.append(ax.text(0.15, 0.90, f"acc={acc_mean*100:.2f}%", fontsize=18, transform=ax.transAxes))
     texts.append(ax.text(0.15, 0.83, f"ppv={ppv_mean*100:.2f}%", fontsize=18, transform=ax.transAxes))
 
-    format_xticks(ax_hist, (edges[0], edges[-1]))
+    # format_xticks(ax_hist, (edges[0], edges[-1]))
     ax_hist.set_ylim(0)
     ax_hist.set_yticks([])
     ax_hist.set_xlabel('Causal value')

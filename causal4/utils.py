@@ -860,8 +860,12 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
 
     if hist_range is None:
         # determine histogram value range
-        hist_range = (np.floor(data_recon['log-TE'].min()),
-                      np.ceil(data_recon['log-TE'].max()))
+        if hist_type == 'log':
+            hist_range = (np.floor(data_recon['log-TE'].min()),
+                          np.ceil(data_recon['log-TE'].max()))
+        elif hist_type == 'linear':
+            hist_range = (data_recon['TE'].min(),
+                          data_recon['TE'].max())
 
     counts, bins = np.histogram(data_recon['log-dp'], bins=nbins, density=True)
     for key in data_fig.keys():
@@ -872,11 +876,15 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
         else:
             data_fig[key]['dp'] = np.nan
 
+    if hist_type == 'log':
+        data_key = f'log-TE'
+    else:
+        data_key = 'TE'
     key = 'TE'
     if 'connection' in data_recon:
         counts_total = np.zeros(nbins)
         for i, hist_key in enumerate(('hist_disconn', 'hist_conn')):
-            buffer = data_recon[data_recon['connection'].eq(i)][f'log-{key}']
+            buffer = data_recon[data_recon['connection'].eq(i)][data_key]
             if len(buffer)>0:
                 counts, bins = np.histogram(buffer, bins=nbins, range=hist_range, density=True)
             else:
@@ -888,7 +896,7 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
         data_fig['edges'][key] = bins[:-1].copy()
         data_fig['hist'][key] = counts_total.copy()
     else:
-        counts_total, bins = np.histogram(data_recon[f'log-{key}'], bins=nbins, range=hist_range, density=True)
+        counts_total, bins = np.histogram(data_recon[data_key], bins=nbins, range=hist_range, density=True)
         data_fig['edges'][key] = bins[:-1].copy()
         data_fig['hist'][key] = counts_total.copy()
         data_fig['hist_conn'][key] = np.nan
@@ -899,17 +907,18 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
         if 'connection' in data_recon:
             disconn_peak_id = data_fig['hist_disconn'][key].argmax()
             conn_peak_id = data_fig['hist_conn'][key].argmax()
-            fit_p0 = [0.5, bins[disconn_peak_id], bins[conn_peak_id], .1, .1]
+            fit_p0 = [0.5, bins[disconn_peak_id], bins[conn_peak_id], 1e-5, 1e-5]
+            print(fit_p0)
         else:
             peak_ids = find_first2peaks(data_fig['hist'][key])
             if len(peak_ids) == 1:
-                fit_p0 = [0.5, bins[peak_ids[0]], bins[peak_ids[0]], .1, .1]
+                fit_p0 = [0.5, bins[peak_ids[0]], bins[peak_ids[0]], 1e-5, 1e-5]
             else:
-                fit_p0 = [0.5, bins[peak_ids[0]], bins[peak_ids[1]], .1, .1]
+                fit_p0 = [0.5, bins[peak_ids[0]], bins[peak_ids[1]], 1e-5, 1e-5]
     try:
-        th_svm = svm_1d(data_recon[f'log-{key}'].to_numpy(), data_recon['connection'].to_numpy())
+        th_svm = svm_1d(data_recon[data_key].to_numpy(), data_recon['connection'].to_numpy())
         data_fig['th_svm'][key] = th_svm
-        data_recon[f'recon-svm-{key}'] = (data_recon[f'log-{key}'] >= th_svm).astype(int)
+        data_recon[f'recon-svm-{key}'] = (data_recon[data_key] >= th_svm).astype(int)
         if 'connection' in data_recon:
             error_mask = np.logical_xor(data_recon['connection'], data_recon[f'recon-svm-{key}'])
             data_fig['acc_svm'][key] = 1-error_mask.sum()/len(error_mask)
@@ -928,7 +937,7 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
     if algorithm == 'curve_fit':
         popt, th_gauss, fpr, tpr = Double_Gaussian_Analysis(counts_total, bins, p0=fit_p0)
     elif algorithm == 'EM':
-        popt, th_gauss, fpr, tpr = EM(data_recon[f'log-{key}'].to_numpy(), p0=fit_p0)
+        popt, th_gauss, fpr, tpr = EM(data_recon[data_key].to_numpy(), p0=None)
     if popt is not None:
         data_fig['th_gauss'][key] = th_gauss
         data_fig['log_norm_fit_pval'][key] = popt
@@ -938,12 +947,12 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
         data_fig['auc_gauss'][key] = auc
 
         # calculate reconstruction accuracy
-        data_recon[f'recon-gauss-{key}'] = (data_recon[f'log-{key}'] >= th_gauss).astype(int)
+        data_recon[f'recon-gauss-{key}'] = (data_recon[data_key] >= th_gauss).astype(int)
         if 'connection' in data_recon:
             error_mask = np.logical_xor(data_recon['connection'], data_recon[f'recon-gauss-{key}'])
             data_fig['acc_gauss'][key] = 1-error_mask.sum()/len(error_mask)
             data_fig['ppv_gauss'][key] = (data_recon['connection']*data_recon[f'recon-gauss-{key}']).sum()/data_recon[f'recon-gauss-{key}'].sum()
-            counts_error, _ = np.histogram(data_recon[f'log-{key}'][error_mask], bins=nbins, range=hist_range, density=True)
+            counts_error, _ = np.histogram(data_recon[data_key][error_mask], bins=nbins, range=hist_range, density=True)
             data_fig['hist_error'][key] = counts_error.copy()
         else:
             data_fig['acc_gauss'][key] = np.nan
@@ -961,10 +970,10 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
         data_fig['hist_error'][key] = np.nan
 
     if 'connection' in data_recon:
-        fpr, tpr, _ = roc_curve(data_recon['connection'], data_recon[f'log-{key}'])
+        fpr, tpr, _ = roc_curve(data_recon['connection'], data_recon[data_key])
         data_fig['roc_gt'][key] = np.vstack((fpr, tpr))
         try:
-            auc = roc_auc_score(data_recon['connection'], data_recon[f'log-{key}'])
+            auc = roc_auc_score(data_recon['connection'], data_recon[data_key])
         except ValueError:
             print("Warning: only one class, AUC calculation error!")
             auc = np.nan
