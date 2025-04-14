@@ -365,7 +365,7 @@ def shrink_datafile(path:Path, f:float, fu:float, T:float, log_queue:Queue=None,
                 f"new file contains {new_data.shape[0]:d} events, and last spike time is {new_data[-1,0]:f}.",
                 ])
         if not dry_run:
-            save2bin(path/filename, new_data, clearcache=True)
+            save2bin(path/filename, new_data)
 
 # cutting off the reduandent spike trains
 def compress_data(path:Path=Path('./HH/data/EE/N=3/'), T:float=1e7, dry_run:bool=True):
