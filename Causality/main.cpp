@@ -250,7 +250,7 @@ int main(int argc, char **argv)
 	}
 	file.close();
 
-	// Count the number of total events
+	// Count the number of total events //! Potential bugs for masking mode
 	L = 0;
 	size_t id_nonzero = 0;
 	for (int i = 0; i < num_pairs; i++) {  // y-->x

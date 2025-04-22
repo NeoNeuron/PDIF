@@ -220,7 +220,7 @@ def svm_1d(X:np.ndarray, y:np.ndarray):
     Returns:
         threshold (float): classification boundary of 1d data X.
     """
-    clf = SVC(kernel='linear', max_iter=-1, tol=1.0, C=1000).fit(X.reshape(-1,1), y)
+    clf = SVC(kernel='linear', max_iter=100, tol=1.0, C=1000).fit(X.reshape(-1,1), y)
     # decision_boundary = -clf.intercept_[0] / clf.coef_[0][0]
     return clf.support_vectors_.mean()
 
@@ -242,7 +242,7 @@ def kmeans_1d(X:np.ndarray, init='k-means++', return_label:bool=False):
     # mean1, mean2 = pop1.mean(), pop2.mean()
     # std1, std2 = pop1.std(), pop2.std()
     # threshold = mean1 + (std1)/(std1+std2)*(mean2-mean1)
-    svc = SVC(kernel='linear', max_iter=-1, tol=1.0).fit(X.reshape(-1,1), kmeans.labels_)
+    svc = SVC(kernel='linear', max_iter=100, tol=1.0).fit(X.reshape(-1,1), kmeans.labels_)
     threshold = svc.support_vectors_.mean()
     if return_label:
         return threshold, kmeans.labels_
@@ -994,7 +994,7 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
 
 
 def _reconstruction_analysis(
-    data: pd.DataFrame, x:str, gt:str='conection', hist_range: tuple = None, nbins: int = 100,
+    data: pd.DataFrame, x:str, gt:str='connection', hist_range: tuple = None, nbins: int = 100,
     fit_p0: list = None, EI_mask: str = None, hist_type: str = 'linear', # not implemented yet
     weight_hist_type: str = 'linear',
     algorithm:str='curve_fit') -> Tuple[pd.DataFrame, pd.DataFrame]:
