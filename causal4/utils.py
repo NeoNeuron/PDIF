@@ -220,7 +220,7 @@ def svm_1d(X:np.ndarray, y:np.ndarray):
     Returns:
         threshold (float): classification boundary of 1d data X.
     """
-    clf = SVC(kernel='linear', max_iter=100, tol=1.0, C=1000).fit(X.reshape(-1,1), y)
+    clf = SVC(kernel='linear', max_iter=-1, tol=1.0, C=1000).fit(X.reshape(-1,1), y)
     # decision_boundary = -clf.intercept_[0] / clf.coef_[0][0]
     return clf.support_vectors_.mean()
 
@@ -937,7 +937,7 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
     if algorithm == 'curve_fit':
         popt, th_gauss, fpr, tpr = Double_Gaussian_Analysis(counts_total, bins, p0=fit_p0)
     elif algorithm == 'EM':
-        popt, th_gauss, fpr, tpr = EM(data_recon[data_key].to_numpy(), p0=None)
+        popt, th_gauss, fpr, tpr = EM(data_recon[data_key].to_numpy(), p0=fit_p0)
     if popt is not None:
         data_fig['th_gauss'][key] = th_gauss
         data_fig['log_norm_fit_pval'][key] = popt
