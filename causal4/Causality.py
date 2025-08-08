@@ -75,39 +75,77 @@ def get_fname(dtype:str, midterm:str, order:tuple, bin:float, delay:float,
     return DIRPATH + prefix + f"{spk_name_new:s}.dat"
 
 class CausalityEstimator(object):
-    """ #! Original data structure
-        dat[0]  : TE value
-        dat[1]  : pre-synaptic neuron (y) index 
-        dat[2]  : post-synaptic neuron (x) index 
-        #! Note : in following notation: p( , , ) = p(x_{n+1}, x-, y-)
-        dat[3]  : p(x_{n+1}=1)
-        dat[4]  : p(y_{n}=1)
-        dat[5]  : p0 = p(0,0,0) + p(1,0,0)
-        dat[6]  : dpl(or more) = p(x=1|x-, y-_l = 1) - p(x=1|x-, y-_l = 0)
-        dat[7]  : \Delta p_m := p(x = 1, y- = 1)/p(x = 1)/p(y- = 1) - 1
-        dat[7+order]  : TE(l=5)
-        dat[8+order]  : GC
-        dat[9+order] : \sum{TDMI}
-        dat[10+order] : \sum{NCC^2}
-        dat[11+order] : approx for 2*\sum{TDMI}
+    """
+    CausalityEstimator is a class for estimating causal relationships from spike train data.
+
+    Attributes:
+        path (Union[str, PosixPath]): The folder path where the spike train data file is located.
+        spk_fname (str): The filename of the spike train data file.
+        N (int): The number of neurons in the network.
+        T (float): The time duration of the recorded data, in milliseconds.
+        order (tuple): The order of conditional probability, represented as a tuple (k, l).
+        dt (float): The bin size for binarization of spike trains, in milliseconds.
+        delay (float): The delay length, m, used in the estimation process.
+        DT (float): The time unit for output data, in milliseconds.
+        n_thread (int): The number of threads to use for parallel computation.
+        shuffle (bool): Whether to shuffle the data before estimation.
+        mask_file (Union[str, PosixPath]): The mask file for estimation. If None, no mask is used.
+            mask file should inside the path folder, with suffix '.npy' or '.dat'.
+
+    Methods:
+        __post_init__(): Initializes additional attributes and ensures the path is a PosixPath.
+        save_ini(fname): Saves the configuration of the estimator to an .ini file.
+        get_optimal_delay(delay_range, dry_run, mode): Finds the optimal delay for estimation.
+        causality_fname(delay): Generates the filename for causality data based on the delay.
+        _check_exist(delay): Checks if the causality data file exists for a given delay.
+        _run_estimation(delay, regen, verbose, **kwargs): Runs the estimation process.
+        fetch_data(delay, new_run, verbose): Fetches the causality data from a file.
+    
+    Notes:
+        Original data structure
+        - dat[0]  : TE value
+        - dat[1]  : pre-synaptic neuron (y) index 
+        - dat[2]  : post-synaptic neuron (x) index 
+          ( Note : in following notation: p( , , ) = p(x_{n+1}, x-, y-) )
+        - dat[3]  : p(x_{n+1}=1)
+        - dat[4]  : p(y_{n}=1)
+        - dat[5]  : p0 = p(0,0,0) + p(1,0,0)
+        - dat[6]  : dpl(or more) = p(x=1|x-, y-_l = 1) - p(x=1|x-, y-_l = 0)
+        - dat[7]  : \Delta p_m := p(x = 1, y- = 1)/p(x = 1)/p(y- = 1) - 1
+        - dat[7+order]  : TE(l=5)
+        - dat[8+order]  : GC
+        - dat[9+order] : \sum{TDMI}
+        - dat[10+order] : \sum{NCC^2}
+        - dat[11+order] : approx for 2*\sum{TDMI}
         y-->x.  Total N*N*(k+12).
     """
-    def __init__(self, path:Union[str, PosixPath], spk_fname:str, N:int,
-                 order=(1,1), dt=0.5, delay=None, T=None, **kwargs) -> None:
-        self.path = Path(path)    # folder path of spk_data file
+
+    def __init__(self, path:Union[str, PosixPath],
+                 spk_fname:str, N:int, T:float,
+                 order:tuple=(1, 1), dt:float=0.5,
+                 delay:float=None, DT:float=1e3,
+                 n_thread:int=10, shuffle:bool=False,
+                 mask_file:Union[str, PosixPath]=None,
+                 **kwargs):
+        self.path = path
+        self.spk_fname = spk_fname
+        self.N = N
+        self.T = T
+        self.order = order
+        self.dt = dt
+        self.delay = delay
+        self.DT = DT
+        self.n_thread = n_thread
+        self.shuffle = shuffle
+        self.mask_file = mask_file
+
+        if isinstance(self.path, str):
+            self.path = Path(self.path)
         self.causality_fpath = self.path / 'causality_data'
         self.causality_fpath.mkdir(exist_ok=True, parents=True)
-        self.spk_fname = spk_fname  # fname of spk_data file
-        self.N=N
-        self.T = T
-        self.order=order
-        self.dt=dt
-        self.delay=delay
-        self.DT = kwargs['DT'] if 'DT' in kwargs else 1e3
-        self.n_thread = kwargs['n_thread'] if 'n_thread' in kwargs else 10
-        self.shuffle=kwargs['shuffle']if 'shuffle' in kwargs else False
-        self.mask_file = kwargs['mask_file'] if 'mask_file' in kwargs else None
-    
+        if isinstance(self.mask_file, PosixPath):
+            self.mask_file = str(self.mask_file.name)
+
     def save_ini(self, fname:str='causality.ini'):
         with open(self.path/fname, "w") as file:
             myDict={'N': self.N, 'dt': self.dt,
@@ -145,20 +183,24 @@ class CausalityEstimator(object):
         """
         dfs = []
         print('>> start searching the optimal delay ...')
+        missing = []
+        for delay in delay_range:
+            if not self._check_exist(delay):
+                missing.append(delay)
+        if len(missing) == 0:
+            print('All files exist.')
         if dry_run:
             print('Dry run, no new estimation.')
-            missing = []
-            for delay in tqdm(delay_range):
-                if not self._check_exist(delay):
-                    missing.append(delay)
-            if len(missing) == 0:
-                print('All files exist.')
-            else:
+            if len(missing) > 0:
                 print(f"Delay not estimated: {missing}")
-                return None
-        for delay in tqdm(delay_range):
-            self._run_estimation(delay, regen=False, verbose=False)
-            df = self.fetch_data(delay, new_run=True)
+            return None
+        if len(missing) > 0:
+            print(f"Estimating missing delays: {missing}")
+            for delay in tqdm(missing):
+                self._run_estimation(delay, regen=False, verbose=False)
+        for delay in delay_range:
+            # self._run_estimation(delay, regen=False, verbose=False)
+            df = self.fetch_data(delay, new_run=False)
             # using sum(MI) as the estimation standards
             dfs.append(df['sum(MI)'].to_list())
         dfs = np.asarray(dfs)   # shape (len(delay_range), Num_paris)

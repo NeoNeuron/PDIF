@@ -171,10 +171,26 @@ int main(int argc, char **argv)
     if (vm.count("mask_file")) {
 		mask_fname = path + vm["mask_file"].as<string>();
 		if (is_npy_file(mask_fname)) {
+			std::string dtype_str = check_npy_dtype(mask_fname);
 			vector<size_t> shape;
-			vector<double> tmp = load_npy<double>(mask_fname, shape);
-			for (int i = 0; i < 2; i++)
-				mask_indices[i] = vector<double>(tmp.begin() + i * shape[1], tmp.begin() + (i + 1) * shape[1]);
+			if (dtype_str == "<f8") {
+				vector<double> tmp = load_npy<double>(mask_fname, shape);
+				for (int i = 0; i < 2; i++)
+					mask_indices[i] = vector<double>(tmp.begin() + i * shape[1], tmp.begin() + (i + 1) * shape[1]);
+			} else if (dtype_str == "<f4") {
+				vector<float> tmp = load_npy<float>(mask_fname, shape);
+				for (int i = 0; i < 2; i++)
+					mask_indices[i] = vector<double>(tmp.begin() + i * shape[1], tmp.begin() + (i + 1) * shape[1]);
+			} else if (dtype_str == "<i8") {
+				vector<int64_t> tmp = load_npy<int64_t>(mask_fname, shape);
+				for (int i = 0; i < 2; i++)
+					mask_indices[i] = vector<double>(tmp.begin() + i * shape[1], tmp.begin() + (i + 1) * shape[1]);
+			} else if (dtype_str == "<i4") {
+				vector<int32_t> tmp = load_npy<int32_t>(mask_fname, shape);
+				for (int i = 0; i < 2; i++)
+					mask_indices[i] = vector<double>(tmp.begin() + i * shape[1], tmp.begin() + (i + 1) * shape[1]);
+			} else
+				throw std::runtime_error("Unsupported dtype in mask file: " + dtype_str);
 			mask_toggle = true;
 			if (verbose)
 				cout << "mask on, and mask_size=" << shape[1] << endl;
@@ -216,7 +232,7 @@ int main(int argc, char **argv)
 
 	if (is_npy_file(fp_str)) {
 		vector<size_t> shape;
-		file = load_npy_header<double>(fp_str, shape);
+		file = load_npy_header(fp_str, shape);
 	} else {
 		file.open(fp_str, ios::binary);
 	}
@@ -250,7 +266,7 @@ int main(int argc, char **argv)
 	}
 	file.close();
 
-	// Count the number of total events //! Potential bugs for masking mode
+	// Count the number of total events
 	L = 0;
 	size_t id_nonzero = 0;
 	for (int i = 0; i < num_pairs; i++) {  // y-->x

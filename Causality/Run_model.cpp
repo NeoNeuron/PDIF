@@ -34,7 +34,7 @@ double Find_Tmax(const string& fname, bool verbose)
 	ifstream file;
 	if (is_npy_file(fname)) {
 		vector<size_t> shape;
-		file = load_npy_header<double>(fname, shape);
+		file = load_npy_header(fname, shape);
 		std::cout << "Loaded array with shape: (";
 		if (verbose) {
 			for (size_t i = 0; i < shape.size(); ++i) {

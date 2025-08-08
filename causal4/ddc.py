@@ -42,19 +42,30 @@ def DDC(x, dt):
     dcov = dCov(x, dt)
     return dcov @ np.linalg.inv(cov)
 
-def DDC_long(fname:Union[str, PosixPath], N:int, n_blocks:int=10):
-    cov = np.zeros((N,N))
-    dcov = np.zeros((N,N))
+def DDC_long(fname:Union[str, PosixPath], N:int,
+             indices:np.ndarray=None, index_offset:int=1,
+             n_blocks:int=10):
+    if indices is not None:
+        cov = np.zeros((len(indices),len(indices)))
+        dcov = np.zeros((len(indices),len(indices)))
+    else:
+        cov = np.zeros((N,N))
+        dcov = np.zeros((N,N))
     offset = 0
     if Path(fname).name.endswith('.npy'): 
         # raise ValueError('Please not use npy file for DDC_long')
-        dat = np.load(fname, mmap_mode='r', allow_pickle=True)
+        dat = np.load(fname, mmap_mode='r')
         dt = dat[1,0]-dat[0,0]
         Tn = dat.shape[0]
         dTn = int(Tn//n_blocks)
         for i in range(n_blocks):
-            cov += np.cov(dat[i*dTn:(i+1)*dTn,1:].T,)
-            dcov += dCov(dat[i*dTn:(i+1)*dTn,1:].T, dt)
+            dat = np.load(fname, mmap_mode='r')
+            if indices is not None:
+                dat = dat[i*dTn:(i+1)*dTn,index_offset+indices].T
+            else:
+                dat = dat[i*dTn:(i+1)*dTn,index_offset:].T
+            cov += np.cov(dat)
+            dcov += dCov(dat, dt)
     else:
         fsize = PosixPath(fname).stat().st_size
         batch = fsize // (N+1) // 8 // n_blocks
@@ -62,8 +73,12 @@ def DDC_long(fname:Union[str, PosixPath], N:int, n_blocks:int=10):
             dat = np.fromfile(fname, dtype=float, count=(N+1)*batch, offset=offset).reshape(-1,N+1)
             offset += 8*batch*(N+1)
             dt = dat[1,0]-dat[0,0]
-            cov += np.cov(dat[:,1:].T)
-            dcov += dCov(dat[:,1:].T, dt)
+            if indices is not None:
+                cov += np.cov(dat[:,index_offset+indices].T,)
+                dcov += dCov(dat[:,index_offset+indices].T, dt)
+            else:
+                cov += np.cov(dat[:,index_offset:].T,)
+                dcov += dCov(dat[:,index_offset:].T, dt)
     cov /= n_blocks
     dcov /= n_blocks
     return dcov @ np.linalg.inv(cov)
