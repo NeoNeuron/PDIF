@@ -1248,6 +1248,7 @@ def apply_refractory(ref_L, spike_mask):
 def binarize(file_dir, N:int, threshold:float,
              ref:Union[float, None]=None, T:float=1e7,
              mode:str='spike', sfx:str=None,
+             preprocess_fn:callable=None,
              force_regen:bool=False, 
              dry_run:bool=False, **kwargs)->tuple:
     """Binarized continuous time series.
@@ -1262,11 +1263,12 @@ def binarize(file_dir, N:int, threshold:float,
             'spike' for pulse-output binarization, 'hard' for brutal binarization.
             ref is only available for 'spike' mode. Defaults to 'spike'.
         sfx (str, optional): suffix for spike_train filename. Defaults to None.
+        preprocess_fn (callable, optional): function to preprocess the data before binarization.
         force_regen (bool, optional): force regenerate pulse-output data 
                 even if corresponding data files already exit. Defaults to False.
 
     Returns:
-        tuple: _description_
+        out_file (str, PosixPath): path to the output spike train file
     """
 
     file_dir = Path(file_dir)
@@ -1330,6 +1332,9 @@ def binarize(file_dir, N:int, threshold:float,
                 offset_counter += int(period)
             time = buff[:,0]
             x = buff[:,1:]
+
+            if preprocess_fn is not None:
+                x = preprocess_fn(x)
 
             if mode == 'spike':
                 spike_mask = (np.diff(x>threshold, axis=0) == 1)    # shape (num_times-1, num_neurons)
