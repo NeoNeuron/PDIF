@@ -6,7 +6,7 @@
 import numpy as np
 from numba import njit
 from pathlib import PosixPath, Path
-from typing import Union
+from typing import Union, Callable
 
 @njit
 def dCov(x, dt):
@@ -44,7 +44,7 @@ def DDC(x, dt):
 
 def DDC_long(fname:Union[str, PosixPath], N:int,
              indices:np.ndarray=None, index_offset:int=1,
-             n_blocks:int=10):
+             n_blocks:int=10, preprocess:Callable=lambda x: x):
     if indices is not None:
         cov = np.zeros((len(indices),len(indices)))
         dcov = np.zeros((len(indices),len(indices)))
@@ -61,9 +61,9 @@ def DDC_long(fname:Union[str, PosixPath], N:int,
         for i in range(n_blocks):
             dat = np.load(fname, mmap_mode='r')
             if indices is not None:
-                dat = dat[i*dTn:(i+1)*dTn,index_offset+indices].T
+                dat = preprocess(dat[i*dTn:(i+1)*dTn,index_offset+indices].T)
             else:
-                dat = dat[i*dTn:(i+1)*dTn,index_offset:].T
+                dat = preprocess(dat[i*dTn:(i+1)*dTn,index_offset:].T)
             cov += np.cov(dat)
             dcov += dCov(dat, dt)
     else:
@@ -74,11 +74,11 @@ def DDC_long(fname:Union[str, PosixPath], N:int,
             offset += 8*batch*(N+1)
             dt = dat[1,0]-dat[0,0]
             if indices is not None:
-                cov += np.cov(dat[:,index_offset+indices].T,)
-                dcov += dCov(dat[:,index_offset+indices].T, dt)
+                dat = preprocess(dat[:,index_offset+indices].T)
             else:
-                cov += np.cov(dat[:,index_offset:].T,)
-                dcov += dCov(dat[:,index_offset:].T, dt)
+                dat = preprocess(dat[:,index_offset:].T)
+            cov += np.cov(dat)
+            dcov += dCov(dat, dt)
     cov /= n_blocks
     dcov /= n_blocks
     return dcov @ np.linalg.inv(cov)
