@@ -305,6 +305,83 @@ def ReconstructionFigureTE(
     plt.tight_layout()
     return ax, ax_hist, ax_conn, texts
 
+def ReconstructionFigureGeneral(
+    data:pd.Series, sc_hist=False,
+    causal_hist_with_gt=True, ax=None):
+    RED, GREEN = '#F49227', '#194955'
+    # RED, GREEN = '#FAD2E8', '#018081'
+    if ax is None:
+        fig, ax = plt.subplots(1,1, figsize=(8,7))
+
+    ax_hist = inset_axes(ax, width="100%", height="100%",
+                bbox_to_anchor=(.30, .20, .60, .40),
+                bbox_transform=ax.transAxes, loc='center', 
+                axes_kwargs={'facecolor':[1,1,1,0]})
+    ax_hist.spines['left'].set_visible(False)
+    ax_hist.xaxis.set_major_locator(MaxNLocator(4, integer=True))
+    ax_hist.xaxis.set_major_formatter(sci_formatter)
+    if causal_hist_with_gt:
+        th_key = 'th_svm'
+        auc_key = 'auc_svm'
+        acc_key = 'acc_svm'
+        ppv_key = 'ppv_svm'
+        roc_key = 'roc_gt'
+    else:
+        th_key = 'th_gauss'
+        auc_key = 'auc_gauss'
+        acc_key = 'acc_gauss'
+        ppv_key = 'ppv_gauss'
+        roc_key = 'roc_blind'
+
+    edges = data['edges'] + (data['edges'][1] - data['edges'][0])/2
+
+    if data[th_key] not in (np.nan, None):
+        ax_hist.axvline(data[th_key], ymax=0.9, lw=1, color='grey')
+
+    fpr, tpr = data[roc_key]
+    auc = data[auc_key]
+    label = f"AUC : {auc:.3f}"
+    ax.plot(fpr, tpr, color='k', lw=2, label=label, clip_on=False)
+
+    if causal_hist_with_gt:
+        # SVM classification causal values
+        for hist_key, color in zip(('hist_conn', 'hist_disconn'), (RED, GREEN)):
+            counts = data[hist_key]
+            mask = counts > 0
+            ax_hist.plot(edges[mask], counts[mask], color=color, lw=5)
+            ax_hist.fill_between(edges[mask], 0, counts[mask], color=color, alpha=0.5)
+    else:
+        # Double Gaussian Anaylsis
+        ax_hist.plot(edges, data['hist'], color='k', lw=1)
+
+        # plot double Gaussian based ROC
+        popt = data['log_norm_fit_pval']
+        # print(popt)
+        if not hasattr(popt, '__len__'):
+            popt = None
+        if popt is not None:
+            ax_hist.plot(edges, Gaussian(edges, popt[1], popt[3])*(1-popt[0]), lw=2, color=GREEN)
+            ax_hist.plot(edges, Gaussian(edges, popt[2], popt[4]) * (popt[0]), lw=2, color=RED)
+
+    # print acc, ppv
+    acc_mean = data[acc_key]
+    ppv_mean = data[ppv_key]
+    texts = []
+    texts.append(ax.text(0.15, 0.90, f"acc={acc_mean*100:.2f}%", fontsize=18, transform=ax.transAxes))
+    texts.append(ax.text(0.15, 0.83, f"ppv={ppv_mean*100:.2f}%", fontsize=18, transform=ax.transAxes))
+
+    # format_xticks(ax_hist, (edges[0], edges[-1]))
+    ax_hist.set_ylim(0)
+    ax_hist.set_yticks([])
+    ax_hist.set_xlabel('Causal value')
+    ax=roc_formatter(ax)
+    ax.set_ylabel(ax.get_ylabel(), fontsize=25)
+    ax.set_xlabel(ax.get_xlabel(), fontsize=25)
+    # ax.legend(loc='upper left', bbox_to_anchor=(0.55, 0.95), fontsize=14)
+
+    plt.tight_layout()
+    return ax, ax_hist, texts
+
 def reconstruction_illustration(fig_data:pd.DataFrame):
     fig, ax = plt.subplots(1,2, figsize=(13,6))
     ReconstructionFigure(fig_data, sc_hist=True, causal_hist_with_gt=True,  ax=ax[0])

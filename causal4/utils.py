@@ -1132,7 +1132,7 @@ def _reconstruction_analysis(
         popt, th_gauss, fpr, tpr = Double_Gaussian_Analysis(counts_total, bins, p0=fit_p0)
     elif algorithm == 'EM':
         # print(fit_p0)
-        popt, th_gauss, fpr, tpr = EM(data_recon[value_key].to_numpy(), p0=None)
+        popt, th_gauss, fpr, tpr = EM(data_recon[value_key].to_numpy(), p0=fit_p0)
     if popt is not None:
         data_fig['th_gauss'] = th_gauss
         data_fig['log_norm_fit_pval'] = popt
