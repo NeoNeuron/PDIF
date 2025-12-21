@@ -1248,6 +1248,7 @@ def apply_refractory(ref_L, spike_mask):
 def binarize(file_dir, N:int, threshold:float,
              ref:Union[float, None]=None, T:float=1e7,
              mode:str='spike', sfx:str=None,
+             verbose:bool=True,
              preprocess_fn:callable=None,
              force_regen:bool=False, 
              dry_run:bool=False, **kwargs)->tuple:
@@ -1320,7 +1321,9 @@ def binarize(file_dir, N:int, threshold:float,
                 n_iters = int(Tn // buff_lines) + 1
             tranges = np.vstack((np.arange(n_iters)*period_time, np.ones(n_iters)*buff_lines)).T
             tranges[-1,1] = Tn - (n_iters-1)*buff_lines
-        print(tranges)
+        if verbose:
+            print("Binarization time ranges (start, period):")
+            print(tranges)
 
         offset_counter = 0
         for start, period in tranges:
@@ -1346,10 +1349,12 @@ def binarize(file_dir, N:int, threshold:float,
             spike_time, spike_idx = np.meshgrid(time[:-1], np.arange(N), indexing='ij')
             spike_data = np.vstack((spike_time[spike_mask], spike_idx[spike_mask])).T
 
+            if verbose:
+                print(f"Binarized time series saved to '{out_file.name}'")
             if start == 0:
-                save2bin(out_file, spike_data, 'wb')
+                save2bin(out_file, spike_data, 'wb', verbose=verbose)
             else:
-                save2bin(out_file, spike_data, 'ab')
+                save2bin(out_file, spike_data, 'ab', verbose=verbose)
     return out_file
 
 

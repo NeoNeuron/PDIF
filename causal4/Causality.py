@@ -128,7 +128,7 @@ class CausalityEstimator(object):
                  mask_file:Union[str, PosixPath]=None,
                  **kwargs):
         self.path = path
-        self.spk_fname = spk_fname
+        self.spk_fname = Path(spk_fname).name.split('_spike_train')[0]
         self.N = N
         self.T = T
         self.order = order
@@ -162,7 +162,7 @@ class CausalityEstimator(object):
                 else:
                     file.write(f"{key:s} = {val}\n")
 
-    def get_optimal_delay(self, delay_range: list, dry_run: int = False, mode: int = 0) -> int:
+    def get_optimal_delay(self, delay_range: list, dry_run: int = False, mode: int = 0, verbose:bool=False) -> int:
         """
         Finds the optimal delay by running estimations for different delay values and selecting the delay with the highest sum of TDMI.
 
@@ -197,9 +197,9 @@ class CausalityEstimator(object):
         if len(missing) > 0:
             print(f"Estimating missing delays: {missing}")
             for delay in tqdm(missing):
-                self._run_estimation(delay, regen=False, verbose=False)
+                self._run_estimation(delay, regen=False, verbose=verbose)
         for delay in delay_range:
-            # self._run_estimation(delay, regen=False, verbose=False)
+            # self._run_estimation(delay, regen=False, verbose=verbose)
             df = self.fetch_data(delay, new_run=False)
             # using sum(MI) as the estimation standards
             dfs.append(df['sum(MI)'].to_list())
