@@ -306,7 +306,7 @@ int main(int argc, char **argv)
     string output_filename = oss.str();
 
 	ofstream ofile = save_npy_header<double>(
-		output_filename, {num_pairs, order[1] + 12});
+		output_filename, {(size_t)num_pairs, (size_t)(order[1] + 12)});
 
 	if (verbose)
 		cout << "save to file :" << output_filename << endl << endl;
