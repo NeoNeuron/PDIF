@@ -52,7 +52,5 @@ jobs:
             mingw-w64-x86_64-make
             mingw-w64-x86_64-boost
             mingw-w64-x86_64-eigen3
-      - name: Debug list boost libs
-        run: find /mingw64/lib -iname "*boost_program_options*"
       - name: Build
         run: mingw32-make all -j
