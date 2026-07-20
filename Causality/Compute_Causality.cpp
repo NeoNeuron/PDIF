@@ -94,6 +94,17 @@ void compute_s(vector<double>& z, int *order, int *m, double *s)
 		s[l + 11 + i] = z[id_x * m[1] + m[0] * m[1]] / (z[id_x * m[1] + m[0] * m[1]] + z[id_x * m[1]]);
 		s[l + 11 + i] -= p0;
 	}
+
+	//  p(x = 1 | x-[k-1] = 1, y-[l-i] = 1) - p(x = 1 | x-[k-1] = 1, y- = 0)
+	int	id_x1 = int(pow(2.0, k - 1) + 0.01);	// x- history: only the lag-1 bit active
+	double p_x1y0 = z[id_x1 * m[1] + m[0] * m[1]] / (z[id_x1 * m[1] + m[0] * m[1]] + z[id_x1 * m[1]]);
+	for (int i = 1; i <= l; i++)
+	{
+		int	id_y = int(pow(2.0, l - i) + 0.01);
+
+		s[l + 11 + k + i] = z[id_x1 * m[1] + id_y + m[0] * m[1]] / (z[id_x1 * m[1] + id_y + m[0] * m[1]] + z[id_x1 * m[1] + id_y]);
+		s[l + 11 + k + i] -= p_x1y0;
+	}
 }
 
 double compute_TE(vector<double>& z, int *m)
@@ -294,7 +305,7 @@ void compute_causality(
 	int num_pairs = mask_toggle ? mask_indices[0].size() : N * N;
 	for (int id = 0; id < num_pairs; id++)  // i-->j
 	{
-		double* s = new double[l + 12 + k]();
+		double* s = new double[2 * l + 12 + k]();
 
 		int pre_idx, post_idx;
 		if (mask_toggle)
@@ -306,7 +317,7 @@ void compute_causality(
 
 		// Comment below the calculate auto-correlation
 		if (pre_idx == post_idx) {
-			ofile.write(reinterpret_cast<const char*>(s), (l+12+k) * sizeof(double));
+			ofile.write(reinterpret_cast<const char*>(s), (2*l+12+k) * sizeof(double));
 			continue;
 		}
 
@@ -314,7 +325,7 @@ void compute_causality(
 		compute_s(z[id], order, m, s);
 		compute_GC_sum_DMI_NCC(z[id], order, m, s);
 
-		ofile.write(reinterpret_cast<const char*>(s), (l+12+k) * sizeof(double));
+		ofile.write(reinterpret_cast<const char*>(s), (2*l+12+k) * sizeof(double));
 
 		delete[]s;
 	}

@@ -118,7 +118,8 @@ class CausalityEstimator(object):
         - dat[10+order] : \sum{NCC^2}
         - dat[11+order] : approx for 2*\sum{TDMI}
         - dat[11+order+i] for i=1..k : dpxi = p(x=1 | x-[k-i] = 1, y- = 0) - p0
-        y-->x.  Total N*N*(l+12+k).
+        - dat[11+order+k+i] for i=1..l : dpxyi = p(x=1 | x-[k-1] = 1, y-[l-i] = 1) - p(x=1 | x-[k-1] = 1, y- = 0)
+        y-->x.  Total N*N*(2*l+12+k).
     """
 
     def __init__(self, path:Union[str, PosixPath],
@@ -315,7 +316,7 @@ class CausalityEstimator(object):
                 data = np.load(fname)
             elif fname.suffix == '.dat':
                 data = np.fromfile(fname, dtype=np.float64)
-                ncol = self.order[1] + 12 + self.order[0]
+                ncol = 2 * self.order[1] + 12 + self.order[0]
                 if data.shape[0] % ncol != 0:
                     data = data[:-9].reshape((-1, ncol))
                     print(f"this is an out-of-dated datafile, containing accuracy and threshold, won't be loaded.")
@@ -330,7 +331,8 @@ class CausalityEstimator(object):
             columns = ['TE', 'pre_id', 'post_id', 'px', 'py', 'p0'] + \
                       [f'dp{i}' for i in range(1, self.order[1]+1)] + \
                       ['Delta_p', 'TE(l=5)', 'GC', 'sum(MI)', 'sum(CC2)', '2sum(MI)'] + \
-                      [f'dpx{i}' for i in range(1, self.order[0]+1)]
+                      [f'dpx{i}' for i in range(1, self.order[0]+1)] + \
+                      [f'dpxy{i}' for i in range(1, self.order[1]+1)]
             df = pd.DataFrame(data, columns=columns)
             df = df.astype({'pre_id':int, 'post_id':int})
             return df
