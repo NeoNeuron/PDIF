@@ -28,14 +28,15 @@ int main(int argc, char **argv)
         ;
     po::options_description data_structure(
 		R"(Data structure of output file:
-	The original data file contains N*N*(l+12) double-type values of 
+	The original data file contains N*N*(l+12+k) double-type values of
 	pairwise inferenced causality values, which are organized as follows:
 	For each pair of neurons (y,x), the following values are stored:
 		TE value, idx of y, idx of x, p(x=1), p(y=1), p(x = 1 | x- = 0, y- = 0),
 		\delta p_{y->x}: dp1,dp2,...,dpl,
 		\Delta p_m = p(x = 1,y- = 1)/(p(x = 1)p(y- = 1)) - 1,
 		te_order5, GC value, sum of TDMI over delays, sum of TDCC^2 over delays,
-		appxo for 2sumDMI.)"
+		appxo for 2sumDMI,
+		\delta p_{x->x}: dpx1,dpx2,...,dpxk (p(x = 1 | x-[k-i] = 1, y- = 0) - p(x = 1 | x- = 0, y- = 0)).)"
 	);
     po::options_description config("Configs");
     config.add_options()
@@ -306,7 +307,7 @@ int main(int argc, char **argv)
     string output_filename = oss.str();
 
 	ofstream ofile = save_npy_header<double>(
-		output_filename, {(size_t)num_pairs, (size_t)(order[1] + 12)});
+		output_filename, {(size_t)num_pairs, (size_t)(order[1] + 12 + order[0])});
 
 	if (verbose)
 		cout << "save to file :" << output_filename << endl << endl;

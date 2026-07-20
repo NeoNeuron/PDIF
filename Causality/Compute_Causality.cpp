@@ -84,6 +84,16 @@ void compute_s(vector<double>& z, int *order, int *m, double *s)
 		//s[l + 7] += 0.5*(ss + z[i * m[1] + 1]) / p_a0 * (p_a1 - p_a0)*(p_a1 - p_a0)*(1 - s[4]);
 		s[l + 7] += 0.5*(ss + z[i * m[1] + 1]) * (p_a1 - p_a0)*(p_a1 - p_a0)*(1 - s[4])*(1 / p_a0 + 1 / (1 - p_a0));
 	}
+
+	//  p(x = 1 | x-[k-i] = 1, y- = 0) - p(x = 1 | x- = 0, y- = 0)
+	int k = order[0];	// order of x, i.e., post-synaptic neuron
+	for (int i = 1; i <= k; i++)
+	{
+		int	id_x = int(pow(2.0, k - i) + 0.01);
+
+		s[l + 11 + i] = z[id_x * m[1] + m[0] * m[1]] / (z[id_x * m[1] + m[0] * m[1]] + z[id_x * m[1]]);
+		s[l + 11 + i] -= p0;
+	}
 }
 
 double compute_TE(vector<double>& z, int *m)
@@ -279,11 +289,12 @@ void compute_causality(
 	bool mask_toggle, vector<vector<double>> &mask_indices)
 {	
 	int l = order[1]; // order of y (presynaptic neuron)
+	int k = order[0]; // order of x (postsynaptic neuron)
 
 	int num_pairs = mask_toggle ? mask_indices[0].size() : N * N;
 	for (int id = 0; id < num_pairs; id++)  // i-->j
 	{
-		double* s = new double[l + 12]();
+		double* s = new double[l + 12 + k]();
 
 		int pre_idx, post_idx;
 		if (mask_toggle)
@@ -295,15 +306,15 @@ void compute_causality(
 
 		// Comment below the calculate auto-correlation
 		if (pre_idx == post_idx) {
-			ofile.write(reinterpret_cast<const char*>(s), (l+12) * sizeof(double));
+			ofile.write(reinterpret_cast<const char*>(s), (l+12+k) * sizeof(double));
 			continue;
 		}
 
-		s[0] = compute_TE(z[id], m); 
+		s[0] = compute_TE(z[id], m);
 		compute_s(z[id], order, m, s);
 		compute_GC_sum_DMI_NCC(z[id], order, m, s);
 
-		ofile.write(reinterpret_cast<const char*>(s), (l+12) * sizeof(double));
+		ofile.write(reinterpret_cast<const char*>(s), (l+12+k) * sizeof(double));
 
 		delete[]s;
 	}
