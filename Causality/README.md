@@ -37,3 +37,10 @@ postsynaptic, where `k = order[0]` (order of x) and `l = order[1]` (order of y).
 The Python-side canonical (de)serializer for this layout is `causal4.Causality.CausalityEstimator.fetch_data`
 (column names: `TE, pre_id, post_id, px, py, p0, dp1..dpl, Delta_p, TE(l=5), GC, sum(MI), sum(CC2), 2sum(MI),
 dpx1..dpxk, dpxy1..dpxyl`) — keep it in sync if this layout changes again.
+
+### Backward compatibility
+
+`fetch_data` infers which layout version a file was written with from its column count (`l+12` original,
+`l+12+k` with `dpx` added, `2*l+12+k` current) and builds the matching column set — older files load fine, just
+without the `dpx`/`dpxy` columns that didn't exist yet when they were generated. A width that matches none of the
+three known versions raises `ValueError`.
