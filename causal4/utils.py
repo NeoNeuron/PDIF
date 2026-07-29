@@ -14,7 +14,7 @@ from .io import save2bin, load_spike_data, fetch_voltage
 from joblib import Parallel, delayed
 from sklearn.cluster import KMeans
 from sklearn.mixture import GaussianMixture
-from sklearn.svm import SVC
+from sklearn.svm import SVC, LinearSVC
 
 
 def spk2bin(spike_train:np.ndarray, dt:float, tmax:float=None)->np.ndarray:
@@ -220,9 +220,12 @@ def svm_1d(X:np.ndarray, y:np.ndarray):
     Returns:
         threshold (float): classification boundary of 1d data X.
     """
-    clf = SVC(kernel='linear', max_iter=-1, tol=1.0, C=1000).fit(X.reshape(-1,1), y)
-    # decision_boundary = -clf.intercept_[0] / clf.coef_[0][0]
-    return clf.support_vectors_.mean()
+    # libsvm's SVC scales roughly O(n^2)-O(n^3) with sample count and stalls on
+    # large, near-separable 1d data (every point near the boundary becomes a
+    # support vector). LinearSVC solves the same linear-kernel problem with
+    # liblinear's coordinate descent, which stays fast regardless of n.
+    clf = LinearSVC(C=1000, tol=1.0, dual=False, max_iter=5000).fit(X.reshape(-1,1), y)
+    return -clf.intercept_[0] / clf.coef_[0][0]
 
 def kmeans_1d(X:np.ndarray, init='k-means++', return_label:bool=False):
     """Perform kmeans clustering on 1d data.
@@ -304,7 +307,9 @@ def EM(data, p0=None):
     if p0 is None:
         gmm = GaussianMixture(n_components=2, covariance_type='full')
     else:
-        gmm = GaussianMixture(n_components=2, covariance_type='full', weights_init=[p0[0], 1-p0[0]], means_init=[[p0[1]], [p0[2]]], precisions_init=[[[1/p0[3]]], [[1/p0[4]]]])
+        gmm = GaussianMixture(n_components=2, covariance_type='full',
+                              weights_init=[p0[0], 1-p0[0]], means_init=[[p0[1]], [p0[2]]], 
+                              precisions_init=[[[1/p0[3]]], [[1/p0[4]]]], max_iter=2)
     gmm.fit(data.reshape(-1,1))
     if gmm.means_[0,0] <= gmm.means_[1,0]:
         popt = [gmm.weights_[1], gmm.means_[0,0], gmm.means_[1,0], gmm.covariances_[0,0,0], gmm.covariances_[1,0,0]]
@@ -572,6 +577,7 @@ def match_features(data:pd.DataFrame, N:int, conn_file:str=None, weight_on:bool=
             data_match['weight'].fillna(0, inplace=True)
 
     # drop inf and nan rows, mainly self-connections
+    data_match.drop('TE(l=5)', inplace=True, errors='ignore', axis=1)   # drop TE(l=5) column, which is not used in analysis
     data_match.replace([np.inf, -np.inf], np.nan, inplace=True)
     data_match.dropna(inplace=True)
     return data_match
@@ -586,7 +592,44 @@ def find_first2peaks(data):
     return peak_ids[peak_ids_ids[-2:]]
 
 
-from sklearn.metrics import roc_auc_score, roc_curve
+from sklearn.metrics import (
+    roc_auc_score, roc_curve, confusion_matrix,
+    precision_recall_curve, average_precision_score,
+)
+
+
+def binary_classification_metrics(y_true, y_pred) -> dict:
+    """
+    Compute accuracy, precision, recall, false discovery rate, F1 score, and
+    confusion matrix for a binary reconstruction against ground truth.
+
+    Args:
+        y_true: Ground-truth binary labels (0/1).
+        y_pred: Predicted binary labels (0/1).
+
+    Returns:
+        dict with keys 'accuracy', 'precision', 'recall', 'fdr', 'f1',
+        and 'confusion_matrix' (array [[tn, fp], [fn, tp]]).
+    """
+    y_true = np.asarray(y_true)
+    y_pred = np.asarray(y_pred)
+    tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
+    accuracy = (tp + tn) / len(y_true) if len(y_true) > 0 else np.nan
+    precision = tp / (tp + fp) if (tp + fp) > 0 else np.nan
+    recall = tp / (tp + fn) if (tp + fn) > 0 else np.nan
+    fdr = fp / (tp + fp) if (tp + fp) > 0 else np.nan
+    f1 = (2 * precision * recall / (precision + recall)
+          if (precision + recall) > 0 else np.nan)
+    return {
+        'accuracy': accuracy,
+        'precision': precision,
+        'recall': recall,
+        'fdr': fdr,
+        'f1': f1,
+        'confusion_matrix': np.array([[tn, fp], [fn, tp]]),
+    }
+
+
 def reconstruction_analysis(data: pd.DataFrame,
                             hist_range: tuple = None,
                             nbins: int = 100,
@@ -622,15 +665,18 @@ def reconstruction_analysis(data: pd.DataFrame,
         ValueError: If the EI_mask is invalid.
 
     """
-    fig_data_keys = ['roc_gt', 'roc_blind', 
-        'hist', 'hist_conn', 'hist_disconn', 'hist_error', 'edges', 
-        'log_norm_fit_pval', 'th_gauss', 'th_svm', 
+    fig_data_keys = ['roc_gt', 'roc_blind', 'pr_curve_gt',
+        'hist', 'hist_conn', 'hist_disconn', 'hist_error', 'edges',
+        'log_norm_fit_pval', 'th_gauss', 'th_svm',
         'acc_gauss', 'acc_svm', 'ppv_gauss', 'ppv_svm',
-        'auc_gauss', 'auc_svm',
+        'precision_gauss', 'precision_svm', 'recall_gauss', 'recall_svm',
+        'fdr_gauss', 'fdr_svm', 'f1_gauss', 'f1_svm',
+        'confmat_gauss', 'confmat_svm',
+        'auc_gauss', 'auc_svm', 'pr_auc_gt',
     ]
     data_fig = {key: {} for key in fig_data_keys}
     data_recon = data.copy()
-    
+
     if EI_mask is not None:
         if EI_mask == 'E':
             data_recon = data_recon[data_recon['pre_cell_type'].eq('E')]
@@ -713,18 +759,33 @@ def reconstruction_analysis(data: pd.DataFrame,
             data_fig['th_svm'][key] = th_svm
             data_recon[f'recon-svm-{key}'] = (data_recon[f'log-{key}'] >= th_svm).astype(int)
             if 'connection' in data_recon:
-                error_mask = np.logical_xor(data_recon['connection'], data_recon[f'recon-svm-{key}'])
-                data_fig['acc_svm'][key] = 1-error_mask.sum()/len(error_mask)
-                data_fig['ppv_svm'][key] = (data_recon['connection']*data_recon[f'recon-svm-{key}']).sum()/data_recon[f'recon-svm-{key}'].sum()
+                metrics = binary_classification_metrics(data_recon['connection'], data_recon[f'recon-svm-{key}'])
+                data_fig['acc_svm'][key] = metrics['accuracy']
+                data_fig['ppv_svm'][key] = metrics['precision']
+                data_fig['precision_svm'][key] = metrics['precision']
+                data_fig['recall_svm'][key] = metrics['recall']
+                data_fig['fdr_svm'][key] = metrics['fdr']
+                data_fig['f1_svm'][key] = metrics['f1']
+                data_fig['confmat_svm'][key] = metrics['confusion_matrix']
             else:
                 data_fig['acc_svm'][key] = np.nan
                 data_fig['ppv_svm'][key] = np.nan
+                data_fig['precision_svm'][key] = np.nan
+                data_fig['recall_svm'][key] = np.nan
+                data_fig['fdr_svm'][key] = np.nan
+                data_fig['f1_svm'][key] = np.nan
+                data_fig['confmat_svm'][key] = np.nan
         except:
             print("Warning: no ground truth, SVM classification failed!")
             data_recon[f'recon-svm-{key}'] = np.nan
             data_fig['th_svm'][key] = np.nan
             data_fig['acc_svm'][key] = np.nan
             data_fig['ppv_svm'][key] = np.nan
+            data_fig['precision_svm'][key] = np.nan
+            data_fig['recall_svm'][key] = np.nan
+            data_fig['fdr_svm'][key] = np.nan
+            data_fig['f1_svm'][key] = np.nan
+            data_fig['confmat_svm'][key] = np.nan
 
         # Double Gaussian Anaylsis
         if algorithm == 'curve_fit':
@@ -742,14 +803,25 @@ def reconstruction_analysis(data: pd.DataFrame,
             # calculate reconstruction accuracy
             data_recon[f'recon-gauss-{key}'] = (data_recon[f'log-{key}'] >= th_gauss).astype(int)
             if 'connection' in data_recon:
+                metrics = binary_classification_metrics(data_recon['connection'], data_recon[f'recon-gauss-{key}'])
                 error_mask = np.logical_xor(data_recon['connection'], data_recon[f'recon-gauss-{key}'])
-                data_fig['acc_gauss'][key] = 1-error_mask.sum()/len(error_mask)
-                data_fig['ppv_gauss'][key] = (data_recon['connection']*data_recon[f'recon-gauss-{key}']).sum()/data_recon[f'recon-gauss-{key}'].sum()
+                data_fig['acc_gauss'][key] = metrics['accuracy']
+                data_fig['ppv_gauss'][key] = metrics['precision']
+                data_fig['precision_gauss'][key] = metrics['precision']
+                data_fig['recall_gauss'][key] = metrics['recall']
+                data_fig['fdr_gauss'][key] = metrics['fdr']
+                data_fig['f1_gauss'][key] = metrics['f1']
+                data_fig['confmat_gauss'][key] = metrics['confusion_matrix']
                 counts_error, _ = np.histogram(data_recon[f'log-{key}'][error_mask], bins=nbins, range=hist_range, density=True)
                 data_fig['hist_error'][key] = counts_error.copy()
             else:
                 data_fig['acc_gauss'][key] = np.nan
                 data_fig['ppv_gauss'][key] = np.nan
+                data_fig['precision_gauss'][key] = np.nan
+                data_fig['recall_gauss'][key] = np.nan
+                data_fig['fdr_gauss'][key] = np.nan
+                data_fig['f1_gauss'][key] = np.nan
+                data_fig['confmat_gauss'][key] = np.nan
                 data_fig['hist_error'][key] = np.nan
         else:
             print("Warning: Double Gaussian Anaylsis failed!")
@@ -760,6 +832,11 @@ def reconstruction_analysis(data: pd.DataFrame,
             data_fig['auc_gauss'][key] = np.nan
             data_fig['acc_gauss'][key] = np.nan
             data_fig['ppv_gauss'][key] = np.nan
+            data_fig['precision_gauss'][key] = np.nan
+            data_fig['recall_gauss'][key] = np.nan
+            data_fig['fdr_gauss'][key] = np.nan
+            data_fig['f1_gauss'][key] = np.nan
+            data_fig['confmat_gauss'][key] = np.nan
             data_fig['hist_error'][key] = np.nan
 
         if 'connection' in data_recon:
@@ -770,8 +847,18 @@ def reconstruction_analysis(data: pd.DataFrame,
             except ValueError:
                 print("Warning: only one class, AUC calculation error!")
                 auc = np.nan
+            try:
+                pr_precision, pr_recall, _ = precision_recall_curve(data_recon['connection'], data_recon[f'log-{key}'])
+                data_fig['pr_curve_gt'][key] = np.vstack((pr_precision, pr_recall))
+                data_fig['pr_auc_gt'][key] = average_precision_score(data_recon['connection'], data_recon[f'log-{key}'])
+            except ValueError:
+                print("Warning: only one class, PR-AUC calculation error!")
+                data_fig['pr_curve_gt'][key] = np.nan
+                data_fig['pr_auc_gt'][key] = np.nan
         else:
             data_fig['roc_gt'][key] = np.nan
+            data_fig['pr_curve_gt'][key] = np.nan
+            data_fig['pr_auc_gt'][key] = np.nan
             auc = np.nan
         data_fig['auc_svm'][key] = auc
 
@@ -820,15 +907,18 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
         ValueError: If the EI_mask is invalid.
 
     """
-    fig_data_keys = ['roc_gt', 'roc_blind', 
-        'hist', 'hist_conn', 'hist_disconn', 'hist_error', 'edges', 
-        'log_norm_fit_pval', 'th_gauss', 'th_svm', 
+    fig_data_keys = ['roc_gt', 'roc_blind', 'pr_curve_gt',
+        'hist', 'hist_conn', 'hist_disconn', 'hist_error', 'edges',
+        'log_norm_fit_pval', 'th_gauss', 'th_svm',
         'acc_gauss', 'acc_svm', 'ppv_gauss', 'ppv_svm',
-        'auc_gauss', 'auc_svm',
+        'precision_gauss', 'precision_svm', 'recall_gauss', 'recall_svm',
+        'fdr_gauss', 'fdr_svm', 'f1_gauss', 'f1_svm',
+        'confmat_gauss', 'confmat_svm',
+        'auc_gauss', 'auc_svm', 'pr_auc_gt',
     ]
     data_fig = {key: {} for key in fig_data_keys}
     data_recon = data.copy()
-    
+
     if EI_mask is not None:
         if EI_mask == 'E':
             data_recon = data_recon[data_recon['pre_cell_type'].eq('E')]
@@ -920,18 +1010,33 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
         data_fig['th_svm'][key] = th_svm
         data_recon[f'recon-svm-{key}'] = (data_recon[data_key] >= th_svm).astype(int)
         if 'connection' in data_recon:
-            error_mask = np.logical_xor(data_recon['connection'], data_recon[f'recon-svm-{key}'])
-            data_fig['acc_svm'][key] = 1-error_mask.sum()/len(error_mask)
-            data_fig['ppv_svm'][key] = (data_recon['connection']*data_recon[f'recon-svm-{key}']).sum()/data_recon[f'recon-svm-{key}'].sum()
+            metrics = binary_classification_metrics(data_recon['connection'], data_recon[f'recon-svm-{key}'])
+            data_fig['acc_svm'][key] = metrics['accuracy']
+            data_fig['ppv_svm'][key] = metrics['precision']
+            data_fig['precision_svm'][key] = metrics['precision']
+            data_fig['recall_svm'][key] = metrics['recall']
+            data_fig['fdr_svm'][key] = metrics['fdr']
+            data_fig['f1_svm'][key] = metrics['f1']
+            data_fig['confmat_svm'][key] = metrics['confusion_matrix']
         else:
             data_fig['acc_svm'][key] = np.nan
             data_fig['ppv_svm'][key] = np.nan
+            data_fig['precision_svm'][key] = np.nan
+            data_fig['recall_svm'][key] = np.nan
+            data_fig['fdr_svm'][key] = np.nan
+            data_fig['f1_svm'][key] = np.nan
+            data_fig['confmat_svm'][key] = np.nan
     except:
         print("Warning: no ground truth, SVM classification failed!")
         data_recon[f'recon-svm-{key}'] = np.nan
         data_fig['th_svm'][key] = np.nan
         data_fig['acc_svm'][key] = np.nan
         data_fig['ppv_svm'][key] = np.nan
+        data_fig['precision_svm'][key] = np.nan
+        data_fig['recall_svm'][key] = np.nan
+        data_fig['fdr_svm'][key] = np.nan
+        data_fig['f1_svm'][key] = np.nan
+        data_fig['confmat_svm'][key] = np.nan
 
     # Double Gaussian Anaylsis
     if algorithm == 'curve_fit':
@@ -949,14 +1054,25 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
         # calculate reconstruction accuracy
         data_recon[f'recon-gauss-{key}'] = (data_recon[data_key] >= th_gauss).astype(int)
         if 'connection' in data_recon:
+            metrics = binary_classification_metrics(data_recon['connection'], data_recon[f'recon-gauss-{key}'])
             error_mask = np.logical_xor(data_recon['connection'], data_recon[f'recon-gauss-{key}'])
-            data_fig['acc_gauss'][key] = 1-error_mask.sum()/len(error_mask)
-            data_fig['ppv_gauss'][key] = (data_recon['connection']*data_recon[f'recon-gauss-{key}']).sum()/data_recon[f'recon-gauss-{key}'].sum()
+            data_fig['acc_gauss'][key] = metrics['accuracy']
+            data_fig['ppv_gauss'][key] = metrics['precision']
+            data_fig['precision_gauss'][key] = metrics['precision']
+            data_fig['recall_gauss'][key] = metrics['recall']
+            data_fig['fdr_gauss'][key] = metrics['fdr']
+            data_fig['f1_gauss'][key] = metrics['f1']
+            data_fig['confmat_gauss'][key] = metrics['confusion_matrix']
             counts_error, _ = np.histogram(data_recon[data_key][error_mask], bins=nbins, range=hist_range, density=True)
             data_fig['hist_error'][key] = counts_error.copy()
         else:
             data_fig['acc_gauss'][key] = np.nan
             data_fig['ppv_gauss'][key] = np.nan
+            data_fig['precision_gauss'][key] = np.nan
+            data_fig['recall_gauss'][key] = np.nan
+            data_fig['fdr_gauss'][key] = np.nan
+            data_fig['f1_gauss'][key] = np.nan
+            data_fig['confmat_gauss'][key] = np.nan
             data_fig['hist_error'][key] = np.nan
     else:
         print("Warning: Double Gaussian Anaylsis failed!")
@@ -967,6 +1083,11 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
         data_fig['auc_gauss'][key] = np.nan
         data_fig['acc_gauss'][key] = np.nan
         data_fig['ppv_gauss'][key] = np.nan
+        data_fig['precision_gauss'][key] = np.nan
+        data_fig['recall_gauss'][key] = np.nan
+        data_fig['fdr_gauss'][key] = np.nan
+        data_fig['f1_gauss'][key] = np.nan
+        data_fig['confmat_gauss'][key] = np.nan
         data_fig['hist_error'][key] = np.nan
 
     if 'connection' in data_recon:
@@ -977,8 +1098,18 @@ def reconstruction_analysis_TE(data: pd.DataFrame,
         except ValueError:
             print("Warning: only one class, AUC calculation error!")
             auc = np.nan
+        try:
+            pr_precision, pr_recall, _ = precision_recall_curve(data_recon['connection'], data_recon[data_key])
+            data_fig['pr_curve_gt'][key] = np.vstack((pr_precision, pr_recall))
+            data_fig['pr_auc_gt'][key] = average_precision_score(data_recon['connection'], data_recon[data_key])
+        except ValueError:
+            print("Warning: only one class, PR-AUC calculation error!")
+            data_fig['pr_curve_gt'][key] = np.nan
+            data_fig['pr_auc_gt'][key] = np.nan
     else:
         data_fig['roc_gt'][key] = np.nan
+        data_fig['pr_curve_gt'][key] = np.nan
+        data_fig['pr_auc_gt'][key] = np.nan
         auc = np.nan
     data_fig['auc_svm'][key] = auc
 
@@ -1114,18 +1245,33 @@ def _reconstruction_analysis(
         data_fig['th_svm'] = th_svm
         data_recon[f'recon-svm-{x}'] = (data_recon[value_key] >= th_svm).astype(int)
         if gt is not None and gt in data_recon:
-            error_mask = np.logical_xor(data_recon[gt], data_recon[f'recon-svm-{x}'])
-            data_fig['acc_svm'] = 1-error_mask.sum()/len(error_mask)
-            data_fig['ppv_svm'] = (data_recon[gt]*data_recon[f'recon-svm-{x}']).sum()/data_recon[f'recon-svm-{x}'].sum()
+            metrics = binary_classification_metrics(data_recon[gt], data_recon[f'recon-svm-{x}'])
+            data_fig['acc_svm'] = metrics['accuracy']
+            data_fig['ppv_svm'] = metrics['precision']
+            data_fig['precision_svm'] = metrics['precision']
+            data_fig['recall_svm'] = metrics['recall']
+            data_fig['fdr_svm'] = metrics['fdr']
+            data_fig['f1_svm'] = metrics['f1']
+            data_fig['confmat_svm'] = metrics['confusion_matrix']
         else:
             data_fig['acc_svm'] = np.nan
             data_fig['ppv_svm'] = np.nan
+            data_fig['precision_svm'] = np.nan
+            data_fig['recall_svm'] = np.nan
+            data_fig['fdr_svm'] = np.nan
+            data_fig['f1_svm'] = np.nan
+            data_fig['confmat_svm'] = np.nan
     except:
         print("Warning: no ground truth, SVM classification failed!")
         data_recon[f'recon-svm-{x}'] = np.nan
         data_fig['th_svm'] = np.nan
         data_fig['acc_svm'] = np.nan
         data_fig['ppv_svm'] = np.nan
+        data_fig['precision_svm'] = np.nan
+        data_fig['recall_svm'] = np.nan
+        data_fig['fdr_svm'] = np.nan
+        data_fig['f1_svm'] = np.nan
+        data_fig['confmat_svm'] = np.nan
 
     # Double Gaussian Anaylsis
     if algorithm == 'curve_fit':
@@ -1144,14 +1290,25 @@ def _reconstruction_analysis(
         # calculate reconstruction accuracy
         data_recon[f'recon-gauss-{x}'] = (data_recon[value_key] >= th_gauss).astype(int)
         if gt is not None and gt in data_recon:
+            metrics = binary_classification_metrics(data_recon[gt], data_recon[f'recon-gauss-{x}'])
             error_mask = np.logical_xor(data_recon[gt], data_recon[f'recon-gauss-{x}'])
-            data_fig['acc_gauss'] = 1-error_mask.sum()/len(error_mask)
-            data_fig['ppv_gauss'] = (data_recon[gt]*data_recon[f'recon-gauss-{x}']).sum()/data_recon[f'recon-gauss-{x}'].sum()
+            data_fig['acc_gauss'] = metrics['accuracy']
+            data_fig['ppv_gauss'] = metrics['precision']
+            data_fig['precision_gauss'] = metrics['precision']
+            data_fig['recall_gauss'] = metrics['recall']
+            data_fig['fdr_gauss'] = metrics['fdr']
+            data_fig['f1_gauss'] = metrics['f1']
+            data_fig['confmat_gauss'] = metrics['confusion_matrix']
             counts_error, _ = np.histogram(data_recon[value_key][error_mask], bins=nbins, range=hist_range, density=True)
             data_fig['hist_error'] = counts_error.copy()
         else:
             data_fig['acc_gauss'] = np.nan
             data_fig['ppv_gauss'] = np.nan
+            data_fig['precision_gauss'] = np.nan
+            data_fig['recall_gauss'] = np.nan
+            data_fig['fdr_gauss'] = np.nan
+            data_fig['f1_gauss'] = np.nan
+            data_fig['confmat_gauss'] = np.nan
             data_fig['hist_error'] = np.nan
     else:
         print("Warning: Double Gaussian Anaylsis failed!")
@@ -1162,6 +1319,11 @@ def _reconstruction_analysis(
         data_fig['auc_gauss'] = np.nan
         data_fig['acc_gauss'] = np.nan
         data_fig['ppv_gauss'] = np.nan
+        data_fig['precision_gauss'] = np.nan
+        data_fig['recall_gauss'] = np.nan
+        data_fig['fdr_gauss'] = np.nan
+        data_fig['f1_gauss'] = np.nan
+        data_fig['confmat_gauss'] = np.nan
         data_fig['hist_error'] = np.nan
 
     # K-means unsupervised clustering
@@ -1170,18 +1332,33 @@ def _reconstruction_analysis(
         data_fig['th_kmeans'] = th_kmeans
         data_recon[f'recon-kmeans-{x}'] = (data_recon[value_key] >= th_kmeans).astype(int)
         if gt is not None and gt in data_recon:
-            error_mask = np.logical_xor(data_recon[gt], data_recon[f'recon-kmeans-{x}'])
-            data_fig['acc_kmeans'] = 1-error_mask.sum()/len(error_mask)
-            data_fig['ppv_kmeans'] = (data_recon[gt]*data_recon[f'recon-kmeans-{x}']).sum()/data_recon[f'recon-kmeans-{x}'].sum()
+            metrics = binary_classification_metrics(data_recon[gt], data_recon[f'recon-kmeans-{x}'])
+            data_fig['acc_kmeans'] = metrics['accuracy']
+            data_fig['ppv_kmeans'] = metrics['precision']
+            data_fig['precision_kmeans'] = metrics['precision']
+            data_fig['recall_kmeans'] = metrics['recall']
+            data_fig['fdr_kmeans'] = metrics['fdr']
+            data_fig['f1_kmeans'] = metrics['f1']
+            data_fig['confmat_kmeans'] = metrics['confusion_matrix']
         else:
             data_fig['acc_kmeans'] = np.nan
             data_fig['ppv_kmeans'] = np.nan
+            data_fig['precision_kmeans'] = np.nan
+            data_fig['recall_kmeans'] = np.nan
+            data_fig['fdr_kmeans'] = np.nan
+            data_fig['f1_kmeans'] = np.nan
+            data_fig['confmat_kmeans'] = np.nan
     except:
         print("Warning: kmeans classification failed!")
         data_recon[f'recon-kmeans-{x}'] = np.nan
         data_fig['th_kmeans'] = np.nan
         data_fig['acc_kmeans'] = np.nan
         data_fig['ppv_kmeans'] = np.nan
+        data_fig['precision_kmeans'] = np.nan
+        data_fig['recall_kmeans'] = np.nan
+        data_fig['fdr_kmeans'] = np.nan
+        data_fig['f1_kmeans'] = np.nan
+        data_fig['confmat_kmeans'] = np.nan
 
     if gt is not None and gt in data_recon:
         fpr, tpr, _ = roc_curve(data_recon[gt], data_recon[value_key])
@@ -1191,8 +1368,18 @@ def _reconstruction_analysis(
         except ValueError:
             print("Warning: only one class, AUC calculation error!")
             auc = np.nan
+        try:
+            pr_precision, pr_recall, _ = precision_recall_curve(data_recon[gt], data_recon[value_key])
+            data_fig['pr_curve_gt'] = np.vstack((pr_precision, pr_recall))
+            data_fig['pr_auc_gt'] = average_precision_score(data_recon[gt], data_recon[value_key])
+        except ValueError:
+            print("Warning: only one class, PR-AUC calculation error!")
+            data_fig['pr_curve_gt'] = np.nan
+            data_fig['pr_auc_gt'] = np.nan
     else:
         data_fig['roc_gt'] = np.nan
+        data_fig['pr_curve_gt'] = np.nan
+        data_fig['pr_auc_gt'] = np.nan
         auc = np.nan
     data_fig['auc_svm'] = auc
 
