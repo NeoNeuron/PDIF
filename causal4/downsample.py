@@ -92,6 +92,61 @@ def downsample(fname:str, ofname:str, path:str, ra:float, force_regen=False):
     print(f">> {total_spk_counts:d} spikes in total ...")
     print(f">> {del_spk_counts:d} spikes to delete ...")
     print(f">> {100*del_spk_counts/total_spk_counts:.2f}% spikes have been deleted!")
+def population_synchrony_index(fname:str, path:str, N:int, binsize:float=10.0, count:int=200_000):
+    """Golomb-Rinzel population synchrony index (chi).
+
+    chi ~ 0 for an asynchronous population, chi ~ 1 for a fully synchronous
+    one. Defined as the ratio of the variance (across time bins) of the
+    population-averaged spike count to the average (across neurons) of each
+    neuron's own spike-count variance:
+
+        chi = sqrt( Var_t[r_pop(t)] / mean_i[Var_t[r_i(t)]] )
+
+    where r_i(t) is neuron i's spike count in a time bin of width `binsize`,
+    and r_pop(t) = mean_i r_i(t). This is a bin-count based measure -- to be
+    comparable with the `ra` threshold used by `downsample()` (which flags
+    time bins whose spike count exceeds `mean + ra*std`), `binsize` should
+    match `downsample()`'s bin width (hardcoded to 10 ms there).
+
+    This is a diagnostic (a single-window summary statistic); it is not
+    wired into any downsampling decision.
+
+    References:
+        Golomb, D., & Rinzel, J. (1993). Dynamics of globally coupled
+            inhibitory neurons with heterogeneity. Physical Review E, 48(6), 4810.
+        Brunel, N. (2000). Dynamics of sparsely connected networks of
+            excitatory and inhibitory spiking neurons. Journal of
+            Computational Neuroscience, 8(3), 183-208.
+
+    Args:
+        fname (str): filename of spike train data.
+        path (str): directory containing `fname`.
+        N (int): number of neurons.
+        binsize (float, optional): bin width in ms. Must match the bin
+            width used by `downsample()` for the two to be comparable.
+            Defaults to 10.0.
+        count (int, optional): number of float64 values to read via
+            `np.fromfile`'s `count` (i.e. `count//2` spike events), following
+            the windowed-read convention already used elsewhere in this repo
+            (e.g. `np.fromfile(..., count=20000)` in the fig_nc scripts).
+            chi is a stationary statistic, so a window is sufficient --
+            unlike `downsample()`, this does not need to scan the whole file.
+            Defaults to 200_000 (100k spike events).
+
+    Returns:
+        float: chi, or nan if every neuron has zero spike-count variance in
+        the window (e.g. the window is too short, or contains no spikes).
+    """
+    spk = np.fromfile(Path(path)/fname, dtype=float, count=count).reshape(-1, 2)
+    t0, t1 = spk[:, 0].min(), spk[:, 0].max()
+    edges = np.arange(t0, t1 + binsize, binsize)
+    counts, _, _ = np.histogram2d(spk[:, 0], spk[:, 1], bins=(edges, np.arange(N + 1)))
+    var_pop = counts.mean(axis=1).var()
+    mean_var_each = counts.var(axis=0).mean()
+    if mean_var_each == 0:
+        return float('nan')
+    return np.sqrt(var_pop / mean_var_each)
+
 #%%
 # def downsample_v2(fname:str, ofname:str, path:str, N:int, force_regen=False):
 #     """downsample spike train data
