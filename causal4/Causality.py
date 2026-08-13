@@ -153,8 +153,8 @@ class CausalityEstimator(object):
           ( Note : in following notation: p( , , ) = p(x_{n+1}, x-, y-) )
         - dat[3]  : p(x_{n+1}=1)
         - dat[4]  : p(y_{n}=1)
-        - dat[5]  : p0 = p(0,0,0) + p(1,0,0)
-        - dat[6]  : dpl(or more) = p(x=1|x-, y-_l = 1) - p(x=1|x-, y-_l = 0)
+        - dat[5]  : p0 = p(1,0,0)
+        - dat[6]  : dpl(or more) = p(x=1|x- = 0, y-_l = 1) - p(x=1|x- = 0, y-_l = 0)
         - dat[7]  : \Delta p_m := p(x = 1, y- = 1)/p(x = 1)/p(y- = 1) - 1
         - dat[7+order]  : TE(l=5)
         - dat[8+order]  : GC
@@ -365,10 +365,11 @@ class CausalityEstimator(object):
         # check the delay parameter
         if delay is None:
             if self.delay is None:
-                print("INFO: delay is not specified. " +
-                      "Use CausalityEstimator.get_optimal_delay to " +
-                      "search the optimal delay.")
-                print("INFO: default searching range: np.arange(0, 11*self.dt, dt).")
+                if verbose:
+                    print("INFO: delay is not specified. " +
+                        "Use CausalityEstimator.get_optimal_delay to " +
+                        "search the optimal delay.")
+                    print("INFO: default searching range: np.arange(0, 11*self.dt, dt).")
                 self.get_optimal_delay(np.arange(11)*self.dt)
             delay = self.delay
         # check existence of causality data file

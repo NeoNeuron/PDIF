@@ -479,7 +479,7 @@ def spk_power_spectrum(pm:dict, fs: float=1000, idx:Union[int, list]=None,
 
 # match cell-type, connectivity, masking to causality data
 def match_features(data:pd.DataFrame, N:int, conn_file:str=None, weight_on:bool=False,
-        Ni:int=0, EI_types:dict=None):
+        Ni:int=0, EI_types:dict=None, verbose=True) -> pd.DataFrame:
     """match causality data other network features, and transform causal values to log10-scale.
         TE and TDMI are modified according to the quantitative relations.
 
@@ -520,6 +520,8 @@ def match_features(data:pd.DataFrame, N:int, conn_file:str=None, weight_on:bool=
         data_match['pre_cell_type'] = ['E' if ele else 'I' for ele in data_match['pre_id'] < N-Ni]
         data_match['post_cell_type'] = ['E' if ele else 'I' for ele in data_match['post_id'] < N-Ni]
     else:
+        if verbose:
+            print('>> matching: EI types.')
         assert isinstance(EI_types, dict), 'EI_types should be a dict!'
         df_tmp = pd.DataFrame({'pre_id':EI_types['neuron_id'], 'pre_cell_type':EI_types['EI_type']})
         data_match = data_match.merge(df_tmp, how='left', on='pre_id')
@@ -532,13 +534,15 @@ def match_features(data:pd.DataFrame, N:int, conn_file:str=None, weight_on:bool=
         if conn_file.suffix == '.npy':
             conn_raw = np.load(conn_file)
             if conn_raw.shape[0] != conn_raw.shape[1]:
-                print('>> matching: sparse connectivity matrix.')
+                if verbose:
+                    print('>> matching: sparse connectivity matrix.')
                 if conn_raw.shape[0] == 2:
                     pre_id, post_id = (conn_raw).astype(int)
                 elif conn_raw.shape[1] == 2:
                     pre_id, post_id = (conn_raw.T).astype(int)
             else:
-                print('>> matching: dense connectivity matrix.')
+                if verbose:
+                    print('>> matching: dense connectivity matrix.')
                 conn = conn_raw.astype(bool)
                 pre_id, post_id = np.where(conn)
             conn_weight = None
@@ -546,7 +550,8 @@ def match_features(data:pd.DataFrame, N:int, conn_file:str=None, weight_on:bool=
             conn_raw = np.fromfile(conn_file, dtype=float)
             conn_weight = None
             if conn_raw.shape[0] >= N*N:
-                print('>> matching: dense connectivity matrix.')
+                if verbose:
+                    print('>> matching: dense connectivity matrix.')
                 conn = conn_raw[:int(N*N)].reshape(N,N).astype(bool)
                 pre_id, post_id = np.where(conn)
 
@@ -554,7 +559,8 @@ def match_features(data:pd.DataFrame, N:int, conn_file:str=None, weight_on:bool=
                     conn_weight = conn_raw[int(N*N):].reshape(N,N).astype(float)
                     conn_weight = conn_weight[pre_id, post_id]
             else:
-                print('>> matching: sparse connectivity matrix.')
+                if verbose:
+                    print('>> matching: sparse connectivity matrix.')
                 if weight_on:
                     conn_raw = conn_raw.reshape(3,-1)
                     pre_id, post_id, conn_weight = conn_raw
@@ -575,6 +581,8 @@ def match_features(data:pd.DataFrame, N:int, conn_file:str=None, weight_on:bool=
                 {'pre_id':pre_id, 'post_id':post_id, 'weight':conn_weight})
             data_match = data_match.merge(weight_pairs, how='left', on=['pre_id', 'post_id'])
             data_match['weight'].fillna(0, inplace=True)
+            if verbose:
+                print('>> matching: connection weights.')
 
     # drop inf and nan rows, mainly self-connections
     data_match.drop('TE(l=5)', inplace=True, errors='ignore', axis=1)   # drop TE(l=5) column, which is not used in analysis
