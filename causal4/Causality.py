@@ -4,6 +4,7 @@
 # %%
 import numpy as np
 import os
+import re
 import pandas as pd
 from . import c_program
 from tqdm import tqdm
@@ -11,29 +12,66 @@ from typing import Union
 from pathlib import PosixPath, Path
 import shutil
 
+def mask_tag(mask_file:Union[str, PosixPath, None])->str:
+    """Filename tag identifying which mask a causality run used.
+
+    A masked run only estimates the neuron pairs listed in its mask file, so two
+    runs differing only in `mask_file` (e.g. different subnetworks of the same
+    network) produce different results and must not share an output filename.
+    The tag is the mask filename's basename without its extension; '-' is
+    remapped to '_' because '-' separates fields of the causality filename.
+    Mirrors `make_mask_tag` in Causality/main.cpp -- keep the two in sync.
+
+    Args:
+        mask_file: mask filename, or None for an unmasked (full N*N) run.
+
+    Returns:
+        str: 'mask=<tag>', or '' when no mask is used.
+    """
+    if mask_file is None:
+        return ''
+    return 'mask=' + Path(mask_file).stem.replace('-', '_')
+
+_NUM = r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?"
+_CAUSALITY_FNAME_RE = re.compile(
+    r"TGIC2\.0-K=(?P<k>\d+)_(?P<l>\d+)"
+    rf"bin=(?P<dt>{_NUM})"
+    rf"delay=(?P<delay>{_NUM})"
+    rf"(?:T=(?P<T>{_NUM}))?"
+    r"(?:mask=(?P<mask>[^-]*))?"
+    r"-(?P<fname>.*?)(?P<shuffle>_shuffle)?$"
+)
+
 class CausalityFileName(str):
     """
         Typical example: TGIC2.0-K=1_1bin=0.50delay=0.00T=6.35e+03-minnie65_v661.npy
         (old version : TGIC2.0-K=1_1bin=0.50delay=0.00T=6.35e+03-minnie65_v661.dat)
+        (masked run  : TGIC2.0-K=1_1bin=0.50delay=0.00T=6.35e+03mask=mask_3-minnie65_v661.npy)
     """
     def __new__(cls, value):
         inst = super().__new__(cls, value)
-        items = Path(value).stem.split('-')[1:]
-        for key in ['K', 'bin', 'delay', 'T']:
-            items[0] = items[0].replace(key, '')
-        items[0] = items[0].split('=')
+        name = Path(value).name
+        for suffix in ('.npy', '.dat'):
+            if name.endswith(suffix):
+                name = name[:-len(suffix)]
+                break
+        match = _CAUSALITY_FNAME_RE.fullmatch(name)
+        if match is None:
+            raise ValueError(f"Unrecognized causality filename: {value}")
         inst.__dict__.update({
-            'order': tuple([int(ii) for ii in items[0][1].split('_')]),
-            'dt':    float(items[0][2]),
-            'delay': float(items[0][3]),
-            'T':     float(items[0][4]),
-            'fname': items[1].split('.')[0],
+            'order':   (int(match['k']), int(match['l'])),
+            'dt':      float(match['dt']),
+            'delay':   float(match['delay']),
+            'T':       None if match['T'] is None else float(match['T']),
+            'mask':    match['mask'] if match['mask'] else None,
+            'fname':   match['fname'],
+            'shuffle': match['shuffle'] is not None,
         })
         return inst
 
-def get_fname(dtype:str, midterm:str, order:tuple, bin:float, delay:float, 
-              spk_fname:str, T:float=None, p:float=None, s:float=None, 
-              f:float=None, u:float=None, **kwargs)->str:
+def get_fname(dtype:str, midterm:str, order:tuple, bin:float, delay:float,
+              spk_fname:str, T:float=None, p:float=None, s:float=None,
+              f:float=None, u:float=None, mask_file:str=None, **kwargs)->str:
     """Generate filename of causal values.
 
     Args:
@@ -48,6 +86,8 @@ def get_fname(dtype:str, midterm:str, order:tuple, bin:float, delay:float,
         s (float, optional): coupling strength. Defaults to None.
         f (float, optional): FFWD Poisson strength. Defaults to None.
         u (float, optional): FFWD Poisson frequency. Defaults to None.
+        mask_file (str, optional): mask filename, if the run was restricted to
+            the pairs it lists. Defaults to None (full N*N estimation).
 
     Returns:
         : str of filename
@@ -60,6 +100,7 @@ def get_fname(dtype:str, midterm:str, order:tuple, bin:float, delay:float,
         + f"bin={bin:.2f}delay={delay:.2f}"
     if T is not None:
         prefix += f"T={T:.2e}"
+    prefix += mask_tag(mask_file)
     prefix += "-"
     if spk_fname is not None:
         spk_name_new = spk_fname[:-4] if spk_fname.endswith('.dat') else spk_fname
@@ -91,6 +132,9 @@ class CausalityEstimator(object):
         shuffle (bool): Whether to shuffle the data before estimation.
         mask_file (Union[str, PosixPath]): The mask file for estimation. If None, no mask is used.
             mask file should inside the path folder, with suffix '.npy' or '.dat'.
+            The mask name is encoded into the output filename (see `mask_tag`), so runs
+            over different masks -- e.g. different subnetworks of one network -- write to
+            separate files instead of overwriting each other.
 
     Methods:
         __post_init__(): Initializes additional attributes and ensures the path is a PosixPath.
@@ -219,14 +263,13 @@ class CausalityEstimator(object):
             raise ValueError("delay is not specified.")
         else:
             delay = self.delay if delay is None else delay
+            prefix = f"TGIC2.0-K={self.order[0]:d}_{self.order[1]:d}" \
+                    + f"bin={self.dt:.2f}delay={delay:.2f}" \
+                    + f"T={self.T:.2e}" + mask_tag(self.mask_file)
             if self.shuffle:
-                return f"TGIC2.0-K={self.order[0]:d}_{self.order[1]:d}" \
-                        + f"bin={self.dt:.2f}delay={delay:.2f}" \
-                        + f"T={self.T:.2e}-{self.spk_fname:s}_shuffle.npy"
+                return prefix + f"-{self.spk_fname:s}_shuffle.npy"
             else:
-                return f"TGIC2.0-K={self.order[0]:d}_{self.order[1]:d}" \
-                        + f"bin={self.dt:.2f}delay={delay:.2f}" \
-                        + f"T={self.T:.2e}-{self.spk_fname:s}.npy"
+                return prefix + f"-{self.spk_fname:s}.npy"
 
     def _check_exist(self, delay:float=None):
         causality_full_fname = self.causality_fpath / self.causality_fname(delay)
@@ -246,7 +289,27 @@ class CausalityEstimator(object):
                                 causality_full_fname.with_suffix('.dat'))
                     return causality_full_fname.with_suffix('.dat')
                 else:
+                    self._warn_untagged_legacy(delay)
                     return False
+
+    def _warn_untagged_legacy(self, delay:float=None):
+        """Point out results predating the `mask=` filename tag.
+
+        Masked outputs used to be named as if unmasked, so every mask over one
+        network shared a single file. Such a file cannot be adopted here: there
+        is no way to tell which mask produced it. Flag it instead of silently
+        recomputing, so the mismatch is traceable.
+        """
+        if self.mask_file is None:
+            return
+        untagged = self.causality_fname(delay).replace(mask_tag(self.mask_file), '')
+        for candidate in (self.causality_fpath / untagged,
+                          (self.causality_fpath / untagged).with_suffix('.dat')):
+            if candidate.exists():
+                print(f"INFO: found {candidate.name}, an untagged result predating the "
+                      f"'{mask_tag(self.mask_file)}' filename tag. It is ignored because the "
+                      "mask that produced it is unknown; re-estimating under the tagged name.")
+                return
 
     def _run_estimation(self, delay:float=None, regen:bool=False, verbose:bool=False, **kwargs):
         """ Run the estimation process.
@@ -401,7 +464,8 @@ def run(verbose=False, shuffle=False, force_regen=False, **kwargs) -> str:
     output_file = output_file / (
         f"TGIC2.0-K={kwargs['order'][0]:d}_{kwargs['order'][1]:d}" \
         + f"bin={kwargs['dt']:.2f}delay={kwargs['delay']:.2f}" \
-        + f"T={kwargs['T']:.2e}-{kwargs['spk_fname']:s}.dat"
+        + f"T={kwargs['T']:.2e}" + mask_tag(kwargs.get('mask_file')) \
+        + f"-{kwargs['spk_fname']:s}.dat"
     )
     if force_regen or not output_file.exists():
         #* Trick: replace comma with space

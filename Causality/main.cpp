@@ -14,6 +14,26 @@ int num_threads_openmp = 1;
 std::random_device rd;
 std::mt19937 rng(rd());
 
+// Tag identifying which mask a run used, embedded in the output filename.
+// Two runs that differ only in --mask_file cover different neuron pairs, so they
+// must not share an output file. Derived from the mask filename's basename with
+// its extension dropped; '-' is remapped because it separates fields of the
+// output filename (see causal4.Causality.mask_tag for the Python counterpart).
+string make_mask_tag(const string &mask_file)
+{
+	string tag = mask_file;
+	size_t slash = tag.find_last_of("/\\");
+	if (slash != string::npos)
+		tag = tag.substr(slash + 1);
+	size_t dot = tag.find_last_of('.');
+	if (dot != string::npos)
+		tag = tag.substr(0, dot);
+	for (size_t i = 0; i < tag.size(); i++)
+		if (tag[i] == '-')
+			tag[i] = '_';
+	return tag;
+}
+
 int main(int argc, char **argv)
 {
     bool verbose = false;
@@ -300,7 +320,12 @@ int main(int argc, char **argv)
     oss << "TGIC2.0-K=" << order[0] << "_" << order[1]
         << "bin=" << fixed << setprecision(2) << dt
         << "delay=" << fixed << setprecision(2) << delay
-        << "T=" << scientific << setprecision(2) << Tmax << "-";
+        << "T=" << scientific << setprecision(2) << Tmax;
+    // Only tag when masking actually took effect: an unreadable mask file falls
+    // through to a full N*N estimation, which must not pose as a masked result.
+    if (mask_toggle)
+        oss << "mask=" << make_mask_tag(vm["mask_file"].as<string>());
+    oss << "-";
     oss << input_filename;
     if (shuffle_flag)
         oss << "_shuffle";
