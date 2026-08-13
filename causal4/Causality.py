@@ -428,13 +428,23 @@ class CausalityEstimator(object):
                 raise FileNotFoundError("Causality file does not exist.")
 
 import subprocess as sp
-def run(verbose=False, shuffle=False, force_regen=False, **kwargs) -> str:
+def run(verbose=False, shuffle=False, force_regen=False, **kwargs):
     '''
     Run estimation of causal values.
 
     Parameters
     ----------
+    force_regen : bool
+        Re-run calCausality even if its output file is already there. When
+        False, an existing estimation is reused and the run log saved beside it
+        is replayed, so callers still see the timing of the original run.
+    return_log : bool, passed through kwargs
+        Return (output_file, log_text) instead of just output_file. log_text is
+        empty for a reused estimation whose .log predates this being saved.
 
+    Returns
+    -------
+    Path, or (Path, str) when return_log is set.
     '''
     flag_map = dict(
         cfg_file = "-c %s",
@@ -460,29 +470,43 @@ def run(verbose=False, shuffle=False, force_regen=False, **kwargs) -> str:
     cml_options += ' -v'
     if shuffle:
         cml_options += ' -s'
-    output_file = Path(kwargs['path']) / 'causality_data'
-    output_file = output_file / (
-        f"TGIC2.0-K={kwargs['order'][0]:d}_{kwargs['order'][1]:d}" \
+    output_dir = Path(kwargs['path']) / 'causality_data'
+    stem = f"TGIC2.0-K={kwargs['order'][0]:d}_{kwargs['order'][1]:d}" \
         + f"bin={kwargs['dt']:.2f}delay={kwargs['delay']:.2f}" \
         + f"T={kwargs['T']:.2e}" + mask_tag(kwargs.get('mask_file')) \
-        + f"-{kwargs['spk_fname']:s}.dat"
-    )
-    if force_regen or not output_file.exists():
+        + f"-{kwargs['spk_fname']:s}" + ('_shuffle' if shuffle else '')
+    output_file = output_dir / (stem + '.npy')
+    log_file = output_dir / (stem + '.log')
+    # calCausality writes .npy; .dat is the pre-npy naming, kept so old results
+    # still count as existing and are not needlessly recomputed.
+    existing = next((f for f in (output_file, output_dir / (stem + '.dat'))
+                     if f.exists()), None)
+    log_text = ''
+    if force_regen or existing is None:
         #* Trick: replace comma with space
         cml_options_list = [item.replace(',', ' ') if ',' in item and len(item) < 7 else item for item in cml_options.split(' ')]
         result = sp.run(cml_options_list, capture_output=True, universal_newlines=True)
-        for line in result.stdout.splitlines():
+        log_text = result.stdout
+        for line in log_text.splitlines():
             if verbose:
                 print('>>', line)
             if 'save to file' in line:
-                output_file = line.split(':')[-1]
+                output_file = Path(line.split(':')[-1].strip())
         if result.returncode != 0:
             print(result.stderr)
+        else:
+            # Keep the run log beside its output: it carries the timing the
+            # benchmark harness reports, which is otherwise lost once a later
+            # call reuses the estimation instead of repeating it.
+            log_file.write_text(log_text)
     else:
+        output_file = existing
+        if log_file.exists():
+            log_text = log_file.read_text()
         if verbose:
             print(f'File {str(output_file):s} exists.')
-    if 'return_log' in kwargs and kwargs['return_log']:
-        return output_file, result.stdout
+    if kwargs.get('return_log', False):
+        return output_file, log_text
     else:
         return output_file
 # %%
