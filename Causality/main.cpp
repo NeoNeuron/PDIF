@@ -174,12 +174,17 @@ int main(int argc, char **argv)
 		Tmax = Find_Tmax(fp_str, verbose); // find the data time Tmax
 	}
 
-	if (Tmax / DT <= 0.99)
+	// DT is the streaming chunk size (data_length = DT/dt), not a floor on how
+	// much data to analyse. When less than one chunk is requested, shrink the
+	// chunk to fit rather than raising Tmax to DT: doing the latter silently
+	// analysed more data than was asked for, and stamped the output filename
+	// with a T= no caller had requested, so the estimation could not be found
+	// again afterwards.
+	if (Tmax > 0 && Tmax / DT <= 0.99)
 	{
-		printf("Warning! Tmax=%0.3e < DT=%0.3e!\n", Tmax, DT);
-		cout << "path:" << path << endl;
-		cout << "filename:" << input_filename << endl;
-		Tmax = DT;
+		if (verbose)
+			printf("Tmax=%0.3e < DT=%0.3e, reducing DT to Tmax.\n", Tmax, DT);
+		DT = Tmax;
 	}
 	read_repeat = int(Tmax / DT + 0.01);
 
