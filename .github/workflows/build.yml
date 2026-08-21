@@ -26,6 +26,13 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libeigen3-dev libboost-all-dev
       - name: Build
         run: make all -j
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: pip install (exercises the same build-on-install path end users hit)
+        run: pip install --no-deps .
+      - name: Verify installed binary
+        run: python -c "import causal4; assert causal4.c_program.exists(), causal4.c_program"
 
   macos:
     runs-on: macos-latest
@@ -35,6 +42,13 @@ jobs:
         run: brew install boost eigen libomp
       - name: Build
         run: make all -j
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: pip install (exercises the same build-on-install path end users hit)
+        run: pip install --no-deps .
+      - name: Verify installed binary
+        run: python -c "import causal4; assert causal4.c_program.exists(), causal4.c_program"
 
   windows:
     runs-on: windows-latest

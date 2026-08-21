@@ -1,0 +1,8 @@
+bin/
+causal4/bin/
+*.o
+__pycache__/
+*.egg-info/
+build/
+dist/
+.DS_Store
