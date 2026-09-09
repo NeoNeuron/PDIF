@@ -1,5 +1,5 @@
 bin/
-causal4/bin/
+pdif/bin/
 *.o
 __pycache__/
 *.egg-info/
