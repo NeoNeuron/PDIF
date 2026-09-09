@@ -19,6 +19,8 @@ local development) leaves you with a working `causal4.Causality.CausalityEstimat
 from causal4.Causality import CausalityEstimator
 ```
 
+See [`tutorial.ipynb`](tutorial.ipynb) for a worked example of running `CausalityEstimator` end-to-end.
+
 For local development against a clone:
 
 ```bash
