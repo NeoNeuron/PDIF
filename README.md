@@ -1,9 +1,9 @@
-# PDIF
+# PDIF -- Pairwise Delayed Information Flow
 
-Standalone causality-estimation core split out of the `causal4-dev` monorepo. This repo contains just the
-`causal4` Python package and the `Causality/` C++ estimator it wraps (`bin/calCausality`) — none of the
-network simulators or paper-specific figure/analysis code, which live in their own downstream repos
-(`causal4reconstruction`, `pdif-net-recon`, `cpd-tdcc-recon`) that depend on this one.
+This repo contains the
+`causal4` Python package and the `Causality/` C++ estimator it wraps (`bin/calCausality`).
+
+![PDIF logo](PDIF_pipeline.jpg)
 
 ## Install
 
