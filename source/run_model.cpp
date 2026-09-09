@@ -1,5 +1,5 @@
 #include "common_header.h"
-#include "Run_model.h"
+#include "run_model.h"
 #include "npy_io.h"
 #include <vector>
 using namespace std;

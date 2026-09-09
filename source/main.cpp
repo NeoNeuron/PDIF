@@ -9,8 +9,8 @@
 #include "common_header.h"
 #include "npy_io.h"
 int num_threads_openmp = 1;
-#include "Compute_Causality.h"
-#include "Run_model.h"
+#include "compute_causality.h"
+#include "run_model.h"
 std::random_device rd;
 std::mt19937 rng(rd());
 
@@ -18,7 +18,7 @@ std::mt19937 rng(rd());
 // Two runs that differ only in --mask_file cover different neuron pairs, so they
 // must not share an output file. Derived from the mask filename's basename with
 // its extension dropped; '-' is remapped because it separates fields of the
-// output filename (see causal4.Causality.mask_tag for the Python counterpart).
+// output filename (see pdif.pdif.mask_tag for the Python counterpart).
 string make_mask_tag(const string &mask_file)
 {
 	string tag = mask_file;

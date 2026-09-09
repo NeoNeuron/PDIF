@@ -1,5 +1,5 @@
 #include "common_header.h"
-#include "Compute_Causality.h"
+#include "compute_causality.h"
 #include <eigen3/Eigen/Dense>
 #include <eigen3/Eigen/Core>
 #include <vector>

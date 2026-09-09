@@ -1,7 +1,7 @@
 # PDIF -- Pairwise Delayed Information Flow
 
 This repo contains the
-`causal4` Python package and the `Causality/` C++ estimator it wraps (`bin/calCausality`).
+`pdif` Python package and the `source/` C++ estimator it wraps (`bin/calPDIF`).
 
 ![PDIF logo](PDIF_pipeline.jpg)
 
@@ -11,12 +11,12 @@ This repo contains the
 pip install git+https://github.com/NeoNeuron/PDIF.git
 ```
 
-That's it — no separate `make` step. Building the `bin/calCausality` C++ binary is integrated into
+That's it — no separate `make` step. Building the `bin/calPDIF` C++ binary is integrated into
 `pip install` itself (see "How the build works" below), so a plain `pip install` (or `pip install -e .` for
-local development) leaves you with a working `causal4.Causality.CausalityEstimator` immediately:
+local development) leaves you with a working `pdif.pdif.CausalityEstimator` immediately:
 
 ```python
-from causal4.Causality import CausalityEstimator
+from pdif.pdif import CausalityEstimator
 ```
 
 See [`tutorial.ipynb`](tutorial.ipynb) for a worked example of running `CausalityEstimator` end-to-end.
@@ -30,7 +30,7 @@ pip install -e .
 ```
 
 Note: the Python dependencies pinned in `requirements.txt` (notably `numpy==1.24.3`) target **Python 3.11**, per
-the original monorepo's documented environment (`conda create -n causal4 python=3.11 ...`). On Python 3.12+,
+the original monorepo's documented environment (`conda create -n pdif python=3.11 ...`). On Python 3.12+,
 `numpy==1.24.3` has no prebuilt wheel and its legacy sdist build pulls in a `setuptools` version incompatible
 with 3.12's removed `distutils` module — either use a Python 3.11 environment, or relax the `numpy` pin for
 newer interpreters.
@@ -72,30 +72,30 @@ Native MSVC builds are not supported; this repo targets the MinGW-w64 toolchain 
 
 ## How the build works
 
-`setup.py` runs `make bin/calCausality` and copies the resulting binary into `causal4/bin/calCausality` as a
+`setup.py` runs `make bin/calPDIF` and copies the resulting binary into `pdif/bin/calPDIF` as a
 module-level step, before `setuptools.setup(...)` is even called. Because setuptools' `build_meta` backend
 re-executes `setup.py` as a script for every PEP 517 hook (`build_wheel`, `build_editable`, `build_sdist`, ...),
 this fires uniformly for `pip install .`, `pip install -e .`, and `pip install git+<url>` alike — no `cmdclass`
 plumbing needed, and it behaves the same whether pip's editable install points back at this source tree or at a
-built wheel. `causal4/__init__.py`'s `c_program` path (`Path(__file__).parent/'bin'/'calCausality'`) assumes the
-binary lives inside the installed `causal4` package itself, which is what `package_data`/`include_package_data`
+built wheel. `pdif/__init__.py`'s `c_program` path (`Path(__file__).parent/'bin'/'calPDIF'`) assumes the
+binary lives inside the installed `pdif` package itself, which is what `package_data`/`include_package_data`
 ships.
 
 You can still build just the C++ side directly for development/debugging, without touching Python packaging:
 
 ```bash
-make all -j        # builds bin/calCausality
+make all -j        # builds bin/calPDIF
 make debug -j      # same, with -DDEBUG
 make clean         # removes bin/
 ```
 
 ## What's in this repo vs. the paper repos
 
-- `causal4/` — the Python package: `Causality.py` (`CausalityEstimator`, wraps the C++ binary), `utils.py`
+- `pdif/` — the Python package: `pdif.py` (`CausalityEstimator`, wraps the C++ binary), `utils.py`
   (feature matching, reconstruction pipelines, binarization), `io.py`, `myplot.py`, `figrc.py`, `downsample.py`,
-  `ddc.py`, `causal_continuous.py`, `calcium_dynamics.py`.
-- `Causality/` — the C++ estimator source (`main.cpp`, `Compute_Causality.cpp/h`, `Run_model.cpp/h`).
-- `include/` — shared C++ headers needed to compile `Causality/`.
+  `causal_continuous.py`, `calcium_dynamics.py`.
+- `source/` — the C++ estimator source (`main.cpp`, `compute_causality.cpp/h`, `run_model.cpp/h`).
+- `include/` — shared C++ headers needed to compile `source/`.
 
 Network simulators (HH, Lorenz, Rossler, Logistic, FN, ML and their continuous-output variants) are **not**
 here — each downstream paper repo carries its own copy of only the simulator families it actually uses, since

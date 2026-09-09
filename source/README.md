@@ -1,14 +1,14 @@
-# Causality/
+# source/
 
-This directory builds `bin/calCausality`, the causality-estimation binary. It reads a spike-train file plus CLI
+This directory builds `bin/calPDIF`, the causality-estimation binary. It reads a spike-train file plus CLI
 options (order, bin size `dt`, delay, Tmax/DT, thread count, optional mask file) and writes an
 `N*N*(2*l+12+k)`-double output array — one row per ordered neuron pair `(y, x)` with `y` presynaptic and `x`
 postsynaptic, where `k = order[0]` (order of x) and `l = order[1]` (order of y).
 
 - `main.cpp` — CLI parsing, spike-train loading/binarization, output-file writing.
-- `Run_model.cpp`/`.h` — spike-train reading (`read_data`) and per-pair joint-probability accumulation
+- `run_model.cpp`/`.h` — spike-train reading (`read_data`) and per-pair joint-probability accumulation
   (`compute_p`), which builds `z := p(x, x-, y-)`.
-- `Compute_Causality.cpp`/`.h` — turns `z` into the per-pair output row `s` (`compute_TE`, `compute_s`,
+- `compute_causality.cpp`/`.h` — turns `z` into the per-pair output row `s` (`compute_TE`, `compute_s`,
   `compute_GC_sum_DMI_NCC`, `compute_causality`).
 
 ## Output row layout (`s`)
@@ -34,7 +34,7 @@ postsynaptic, where `k = order[0]` (order of x) and `l = order[1]` (order of y).
 | `s[l+12] … s[l+11+k]` | `dpx_i` for `i = 1..k`: `p(x=1 \| x-[k-i]=1, y-=0) − p0` — delayed conditional-probability differences, one per lag of x's own history (mirrors the `dp_i` terms above, but for x's autoregressive history instead of y's) | `compute_s` |
 | `s[l+12+k] … s[2l+11+k]` | `dpxy_i` for `i = 1..l`: `p(x=1 \| x-[k-1]=1, y-[l-i]=1) − p(x=1 \| x-[k-1]=1, y-=0)` — same delayed y-lag comparison as `dp_i`, but conditioned on x's own lag-1 history bit being active instead of quiescent (interaction between x's recent activity and y's delayed influence) | `compute_s` |
 
-The Python-side canonical (de)serializer for this layout is `causal4.Causality.CausalityEstimator.fetch_data`
+The Python-side canonical (de)serializer for this layout is `pdif.pdif.CausalityEstimator.fetch_data`
 (column names: `TE, pre_id, post_id, px, py, p0, dp1..dpl, Delta_p, TE(l=5), GC, sum(MI), sum(CC2), 2sum(MI),
 dpx1..dpxk, dpxy1..dpxyl`) — keep it in sync if this layout changes again.
 

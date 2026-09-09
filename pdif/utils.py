@@ -9,7 +9,7 @@ from pathlib import Path
 from multiprocessing import Process, Manager, Queue
 from multiprocessing.shared_memory import SharedMemory
 from typing import Tuple
-from .Causality import CausalityEstimator
+from .pdif import CausalityEstimator
 from .io import save2bin, load_spike_data, fetch_voltage
 from joblib import Parallel, delayed
 from sklearn.cluster import KMeans

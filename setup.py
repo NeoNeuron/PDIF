@@ -19,14 +19,14 @@ with open(ROOT / "requirements.txt") as file:
 # ends up pointing straight back at this source tree or at a built wheel.
 # Requires Eigen/Boost/OpenMP already installed on the host (see README.md),
 # same system dependency the old manual `make all` step needed.
-_binary = ROOT / "bin" / "calCausality"
-subprocess.run(["make", "bin/calCausality"], cwd=ROOT, check=True)
-_dest_dir = ROOT / "causal4" / "bin"
+_binary = ROOT / "bin" / "calPDIF"
+subprocess.run(["make", "bin/calPDIF"], cwd=ROOT, check=True)
+_dest_dir = ROOT / "pdif" / "bin"
 _dest_dir.mkdir(parents=True, exist_ok=True)
-shutil.copy2(_binary, _dest_dir / "calCausality")
+shutil.copy2(_binary, _dest_dir / "calPDIF")
 
 setuptools.setup(
-    name="causal4",
+    name="pdif",
     author="Kai Chen",
     author_email="kchen513@sjtu.edu.cn",
 
@@ -37,7 +37,7 @@ setuptools.setup(
 
     install_requires=requirements,
     packages=setuptools.find_packages(),
-    package_data={"causal4": ["bin/calCausality"]},
+    package_data={"pdif": ["bin/calPDIF"]},
     include_package_data=True,
     zip_safe=False,
 )

@@ -32,7 +32,7 @@ jobs:
       - name: pip install (exercises the same build-on-install path end users hit)
         run: pip install --no-deps .
       - name: Verify installed binary
-        run: python -c "import causal4; assert causal4.c_program.exists(), causal4.c_program"
+        run: python -c "import pdif; assert pdif.c_program.exists(), pdif.c_program"
 
   macos:
     runs-on: macos-latest
@@ -48,7 +48,7 @@ jobs:
       - name: pip install (exercises the same build-on-install path end users hit)
         run: pip install --no-deps .
       - name: Verify installed binary
-        run: python -c "import causal4; assert causal4.c_program.exists(), causal4.c_program"
+        run: python -c "import pdif; assert pdif.c_program.exists(), pdif.c_program"
 
   windows:
     runs-on: windows-latest
