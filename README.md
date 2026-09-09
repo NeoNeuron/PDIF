@@ -29,11 +29,10 @@ cd PDIF
 pip install -e .
 ```
 
-Note: the Python dependencies pinned in `requirements.txt` (notably `numpy==1.24.3`) target **Python 3.11**, per
-the original monorepo's documented environment (`conda create -n pdif python=3.11 ...`). On Python 3.12+,
-`numpy==1.24.3` has no prebuilt wheel and its legacy sdist build pulls in a `setuptools` version incompatible
-with 3.12's removed `distutils` module — either use a Python 3.11 environment, or relax the `numpy` pin for
-newer interpreters.
+Note: `requirements.txt` only floors `numpy>=1.24` (no exact pin), so any Python 3.9+ interpreter with a
+prebuilt `numpy` wheel works — this used to be pinned to the original monorepo's exact `numpy==1.24.3` /
+Python 3.11 environment, which broke on Python 3.12+ (no prebuilt wheel, and its legacy sdist build pulled in
+a `setuptools` version incompatible with 3.12's removed `distutils` module).
 
 ## C/C++ dependencies (still required — building the binary still needs a compiler + these libraries)
 

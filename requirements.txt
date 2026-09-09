@@ -1,14 +1,10 @@
 joblib
-numpy==1.24.3
+numpy>=1.24
 scipy
 matplotlib
 seaborn
 pandas
 networkx
 tqdm
-pyyaml
 scikit-learn
 numba
-psutil
-pip
-threadpoolctl==3.1.0
