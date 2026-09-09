@@ -1,14 +1,14 @@
-# causal4-core
+# PDIF
 
 Standalone causality-estimation core split out of the `causal4-dev` monorepo. This repo contains just the
 `causal4` Python package and the `Causality/` C++ estimator it wraps (`bin/calCausality`) — none of the
 network simulators or paper-specific figure/analysis code, which live in their own downstream repos
-(`pnas-network-recon`, `pdif-network-recon`, `cpd-tdcc-recon`) that depend on this one.
+(`causal4reconstruction`, `pdif-net-recon`, `cpd-tdcc-recon`) that depend on this one.
 
 ## Install
 
 ```bash
-pip install git+https://github.com/NeoNeuron/causal4-core.git
+pip install git+https://github.com/NeoNeuron/PDIF.git
 ```
 
 That's it — no separate `make` step. Building the `bin/calCausality` C++ binary is integrated into
@@ -22,8 +22,8 @@ from causal4.Causality import CausalityEstimator
 For local development against a clone:
 
 ```bash
-git clone https://github.com/NeoNeuron/causal4-core.git
-cd causal4-core
+git clone https://github.com/NeoNeuron/PDIF.git
+cd PDIF
 pip install -e .
 ```
 

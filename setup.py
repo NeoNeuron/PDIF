@@ -31,7 +31,7 @@ setuptools.setup(
     author_email="kchen513@sjtu.edu.cn",
 
     version="0.1.0",
-    url="https://github.com/NeoNeuron/causal4-core",
+    url="https://github.com/NeoNeuron/PDIF",
 
     description="Software package for studies of 4 causality measures (standalone causality-estimation core).",
 
