@@ -1,0 +1,11 @@
+# Documentation build. The pdif package itself is imported from the checkout
+# (see conf.py), so only its Python dependencies are needed, not the C++ build.
+-r ../requirements.txt
+sphinx>=7.3
+pydata-sphinx-theme>=0.16
+myst-nb>=1.1
+sphinx-design>=0.6
+sphinx-copybutton>=0.5
+# Only for re-executing the tutorials with docs/tutorials/execute.py
+nbclient
+ipykernel

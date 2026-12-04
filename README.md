@@ -5,6 +5,8 @@ This repo contains the
 
 ![PDIF logo](PDIF_pipeline.jpg)
 
+Documentation, with tutorials and the API reference: <https://kchen513.top/PDIF/> (sources in [`docs/`](docs/)).
+
 ## Install
 
 ```bash
