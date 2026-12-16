@@ -5,7 +5,7 @@ This repo contains the
 
 ![The PDIF pipeline](docs/_static/pipeline.svg)
 
-Documentation, with tutorials and the API reference: <https://neoneuron.github.io/PDIF/> (sources in [`docs/`](docs/)).
+Documentation, with tutorials and the API reference: <https://kchen513.top/PDIF/> (sources in [`docs/`](docs/)).
 
 ## Install
 
