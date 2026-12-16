@@ -8,7 +8,7 @@ import re
 import pandas as pd
 from . import c_program
 from tqdm import tqdm
-from typing import Union
+from typing import Optional, Union
 from pathlib import PosixPath, Path
 import shutil
 
@@ -210,7 +210,7 @@ class CausalityEstimator(object):
                 else:
                     file.write(f"{key:s} = {val}\n")
 
-    def get_optimal_delay(self, delay_range: list, dry_run: int = False, mode: int = 0, verbose:bool=False) -> int:
+    def get_optimal_delay(self, delay_range: list, dry_run: int = False, mode: int = 0, verbose:bool=False) -> Optional[float]:
         """
         Finds the optimal delay by running estimations for different delay values and selecting the delay with the highest sum of TDMI.
 
@@ -223,7 +223,8 @@ class CausalityEstimator(object):
                 Defaults to 0.
 
         Returns:
-            int: The optimal delay value.
+            float: The optimal delay value, one of the entries of ``delay_range``,
+            or None when ``dry_run`` is True.
 
         Raises:
             ValueError: If the mode is not 0 or 1.

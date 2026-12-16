@@ -16,9 +16,11 @@ permissions:
   pages: write
   id-token: write
 
+# Pull requests get one group per branch, and a new push cancels the stale
+# build. Deploys share the "pages" group and are never cancelled midway.
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('docs-{0}', github.ref) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -38,13 +40,14 @@ jobs:
         run: pip install -r docs/requirements.txt
       - name: Build HTML
         run: make -C docs html SPHINXOPTS="-W --keep-going"
+      # Only main is published, also when the workflow is started by hand.
       - uses: actions/upload-pages-artifact@v3
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           path: docs/_build/html
 
   deploy:
-    if: github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     environment:

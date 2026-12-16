@@ -152,10 +152,6 @@ int main(int argc, char **argv)
 		fp_str += ".npy";
 		file.close();
 	} else {
-		if (verbose) {
-			cout << "Error in read file: " << fp_str << ".npy" << endl;
-			cout << "try to read file: " << fp_str << ".dat ..." << endl;
-		}
 		file.open(fp_str + ".dat", ios::binary);
 		if (file.is_open()) {
 			if (verbose)

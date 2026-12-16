@@ -11,7 +11,7 @@ html_theme.sidebar_secondary.remove: true
 nonlinear network from its activity, one pair of nodes at a time.
 :::
 
-```{image} _static/pipeline.jpg
+```{image} _static/pipeline.svg
 :alt: The PDIF pipeline. Continuous activity is binarized, pairwise delayed information flow is estimated for every ordered pair, and a bimodal threshold separates connected from unconnected pairs.
 :class: pdif-pipeline
 ```

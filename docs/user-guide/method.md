@@ -68,7 +68,7 @@ between them recovers the network.
 
 ## The pipeline
 
-```{image} ../_static/pipeline.jpg
+```{image} ../_static/pipeline.svg
 :alt: PDIF pipeline
 :class: pdif-figure
 ```

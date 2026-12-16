@@ -1,7 +1,9 @@
 """Sphinx configuration for the PDIF documentation."""
 
+import re
 import sys
 from datetime import date
+from importlib import metadata
 from pathlib import Path
 
 # Import pdif from this checkout. The package itself does not need the
@@ -15,14 +17,24 @@ sys.path.insert(0, str(ROOT))
 project = "PDIF"
 author = "Kai Chen"
 copyright = f"{date.today().year}, Kai Chen"
-release = "0.1.0"
+
+
+def _pdif_version():
+    """Installed package version, else the one declared in setup.py."""
+    try:
+        return metadata.version("pdif")
+    except metadata.PackageNotFoundError:
+        setup_py = (ROOT / "setup.py").read_text()
+        return re.search(r"version\s*=\s*[\"']([^\"']+)", setup_py).group(1)
+
+
+release = _pdif_version()
 version = release
 
 # -- General configuration ---------------------------------------------------
 
 extensions = [
     "sphinx.ext.autodoc",
-    "sphinx.ext.autosummary",
     "sphinx.ext.napoleon",
     "sphinx.ext.intersphinx",
     "sphinx.ext.mathjax",
@@ -56,7 +68,6 @@ myst_heading_anchors = 3
 nb_execution_mode = "off"
 nb_merge_streams = True
 
-autosummary_generate = True
 autodoc_default_options = {
     "members": True,
     "undoc-members": False,
@@ -64,7 +75,6 @@ autodoc_default_options = {
 }
 autodoc_member_order = "bysource"
 autodoc_typehints = "description"
-autodoc_mock_imports = []
 napoleon_google_docstring = True
 napoleon_numpy_docstring = True
 napoleon_use_rtype = False

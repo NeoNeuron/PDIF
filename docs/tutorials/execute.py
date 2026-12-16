@@ -8,6 +8,9 @@ calPDIF binary), so run this after changing a tutorial:
 
 Simulated data and estimation results go to docs/tutorials/data/, which is
 git-ignored. Pass --clean to delete it first and recompute everything.
+
+Needs nbformat, nbclient and a "python3" ipykernel kernel, all installed by
+`pip install -r docs/requirements.txt`, plus the compiled calPDIF binary.
 """
 
 import argparse

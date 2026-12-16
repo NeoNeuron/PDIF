@@ -11,7 +11,7 @@ help:
 .PHONY: help Makefile clean
 
 clean:
-	rm -rf "$(BUILDDIR)" api/generated
+	rm -rf "$(BUILDDIR)"
 
 %: Makefile
 	@$(SPHINXBUILD) -M $@ "$(SOURCEDIR)" "$(BUILDDIR)" $(SPHINXOPTS) $(O)
