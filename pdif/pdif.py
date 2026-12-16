@@ -8,7 +8,7 @@ import re
 import pandas as pd
 from . import c_program
 from tqdm import tqdm
-from typing import Union
+from typing import Optional, Union
 from pathlib import PosixPath, Path
 import shutil
 
@@ -116,7 +116,7 @@ def get_fname(dtype:str, midterm:str, order:tuple, bin:float, delay:float,
     return DIRPATH + prefix + f"{spk_name_new:s}.dat"
 
 class CausalityEstimator(object):
-    """
+    r"""
     CausalityEstimator is a class for estimating causal relationships from spike train data.
 
     Attributes:
@@ -146,11 +146,12 @@ class CausalityEstimator(object):
         fetch_data(delay, new_run, verbose): Fetches the causality data from a file.
     
     Notes:
-        Original data structure
+        Original data structure, for y-->x. In the following notation,
+        p( , , ) = p(x_{n+1}, x-, y-).
+
         - dat[0]  : TE value
-        - dat[1]  : pre-synaptic neuron (y) index 
-        - dat[2]  : post-synaptic neuron (x) index 
-          ( Note : in following notation: p( , , ) = p(x_{n+1}, x-, y-) )
+        - dat[1]  : pre-synaptic neuron (y) index
+        - dat[2]  : post-synaptic neuron (x) index
         - dat[3]  : p(x_{n+1}=1)
         - dat[4]  : p(y_{n}=1)
         - dat[5]  : p0 = p(1,0,0)
@@ -163,7 +164,8 @@ class CausalityEstimator(object):
         - dat[11+order] : approx for 2*\sum{TDMI}
         - dat[11+order+i] for i=1..k : dpxi = p(x=1 | x-[k-i] = 1, y- = 0) - p0
         - dat[11+order+k+i] for i=1..l : dpxyi = p(x=1 | x-[k-1] = 1, y-[l-i] = 1) - p(x=1 | x-[k-1] = 1, y- = 0)
-        y-->x.  Total N*N*(2*l+12+k).
+
+        Total N*N*(2*l+12+k).
     """
 
     def __init__(self, path:Union[str, PosixPath],
@@ -208,7 +210,7 @@ class CausalityEstimator(object):
                 else:
                     file.write(f"{key:s} = {val}\n")
 
-    def get_optimal_delay(self, delay_range: list, dry_run: int = False, mode: int = 0, verbose:bool=False) -> int:
+    def get_optimal_delay(self, delay_range: list, dry_run: int = False, mode: int = 0, verbose:bool=False) -> Optional[float]:
         """
         Finds the optimal delay by running estimations for different delay values and selecting the delay with the highest sum of TDMI.
 
@@ -221,7 +223,8 @@ class CausalityEstimator(object):
                 Defaults to 0.
 
         Returns:
-            int: The optimal delay value.
+            float: The optimal delay value, one of the entries of ``delay_range``,
+            or None when ``dry_run`` is True.
 
         Raises:
             ValueError: If the mode is not 0 or 1.

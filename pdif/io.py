@@ -71,7 +71,7 @@ def chunked_npy_operation(operation_fn:callable,
     num_chunks:int=1, **kwargs):
     """
     Perform chunked voltage operation on a given input file.
-    Input and output files are in .npy format, with the same shape and dtpye.
+    Input and output files are in .npy format, with the same shape and dtype.
     Args:
         operation_fn (callable): The function to perform the voltage operation.
         ifname (Union[str, PosixPath]): The input file name or path.
@@ -105,7 +105,8 @@ def chunked_voltage_operation(operation_fn:callable,
     N:int, N_out:int=None, num_chunks:int=1, **kwargs):
     """
     Perform chunked voltage operation on a given input file.
-    Input file is in *.dat format, and output file is in .npy format, with the same shape and dtpye.
+    Input file is in ``*.dat`` format, and output file is in .npy format, with the same shape and dtype.
+
     Args:
         operation_fn (callable): The function to perform the voltage operation.
         ifname (Union[str, PosixPath]): The input file name or path.

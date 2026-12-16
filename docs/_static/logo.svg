@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="PDIF">
+  <path d="M18 44 L44 20" stroke="#0b5d63" stroke-width="4" stroke-linecap="round" stroke-dasharray="5 5"/>
+  <path d="M36 18 L46 18 L46 28" fill="none" stroke="#0b5d63" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="15" cy="47" r="9" fill="#0b5d63"/>
+  <circle cx="49" cy="15" r="9" fill="#c2452d"/>
+</svg>

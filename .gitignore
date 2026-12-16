@@ -8,3 +8,8 @@ dist/
 .DS_Store
 
 CLAUDE.md
+
+# documentation
+docs/_build/
+docs/tutorials/data/
+.ipynb_checkpoints/

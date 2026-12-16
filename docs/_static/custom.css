@@ -1,0 +1,72 @@
+/* PDIF palette, shared with the project page (kchen513.top/pdif-site). */
+
+html[data-theme="light"] {
+  --pst-color-primary: #0b5d63;
+  --pst-color-primary-bg: #e3f0f0;
+  --pst-color-secondary: #c2452d;
+  --pst-color-secondary-bg: #f8e6e1;
+  --pst-color-accent: #c2452d;
+  --pst-color-link: #0b5d63;
+  --pst-color-link-hover: #c2452d;
+  --pst-color-inline-code: #0b5d63;
+  --pst-color-inline-code-links: #0b5d63;
+  --pst-color-text-base: #14161a;
+  --pst-color-text-muted: #5b636b;
+  --pst-color-border: #dde2e4;
+  --pst-color-surface: #f4f6f6;
+}
+
+html[data-theme="dark"] {
+  --pst-color-primary: #5cc0c6;
+  --pst-color-primary-bg: #12343a;
+  --pst-color-secondary: #f07a5f;
+  --pst-color-secondary-bg: #3a1f18;
+  --pst-color-accent: #f07a5f;
+  --pst-color-link: #5cc0c6;
+  --pst-color-link-hover: #f07a5f;
+  --pst-color-inline-code: #7fd3d8;
+  --pst-color-inline-code-links: #5cc0c6;
+  --pst-color-background: #0d1416;
+  --pst-color-on-background: #121c1f;
+  --pst-color-surface: #16252a;
+  --pst-color-border: #25343a;
+}
+
+/* Landing page */
+.pdif-hero {
+  padding: 1.5rem 0 0.5rem;
+}
+.pdif-hero h1 {
+  font-size: 2.6rem;
+  font-weight: 700;
+  margin-bottom: 0.25rem;
+}
+.pdif-hero .pdif-tagline {
+  font-size: 1.25rem;
+  color: var(--pst-color-text-muted);
+  max-width: 46rem;
+  margin-bottom: 1.25rem;
+}
+.pdif-hero img.pdif-pipeline {
+  background: #ffffff;
+  border-radius: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--pst-color-border);
+}
+
+/* Paper figures and notebook images keep a white card in dark mode. */
+html[data-theme="dark"] .cell_output img,
+html[data-theme="dark"] img.pdif-figure {
+  background: #ffffff;
+  border-radius: 0.375rem;
+  padding: 0.25rem;
+}
+
+.sd-card .sd-card-title {
+  color: var(--pst-color-primary);
+}
+
+/* Notebook cells: quieter input background, clear output separation. */
+div.cell div.cell_input {
+  border-left-color: var(--pst-color-primary);
+}

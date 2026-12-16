@@ -1,0 +1,14 @@
+# Documentation build. The pdif package itself is imported from the checkout
+# (see conf.py), so only its Python dependencies are needed, not the C++ build.
+-r ../requirements.txt
+# Upper bounds sit just above the releases last tested, so a new theme or
+# MyST release cannot break the warning-free (-W) build in CI unnoticed.
+sphinx>=7.3,<10
+pydata-sphinx-theme>=0.16,<0.26
+myst-nb>=1.1,<2
+sphinx-design>=0.6,<0.9
+sphinx-copybutton>=0.5,<0.6
+# Only for re-executing the tutorials with docs/tutorials/execute.py
+nbformat
+nbclient
+ipykernel
