@@ -30,7 +30,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: pip install (exercises the same build-on-install path end users hit)
-        run: pip install --no-deps .
+        run: pip install .
       - name: Verify installed binary
         run: python -c "import pdif; assert pdif.c_program.exists(), pdif.c_program"
 
@@ -46,7 +46,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: pip install (exercises the same build-on-install path end users hit)
-        run: pip install --no-deps .
+        run: pip install .
       - name: Verify installed binary
         run: python -c "import pdif; assert pdif.c_program.exists(), pdif.c_program"
 
